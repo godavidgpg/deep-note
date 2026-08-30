@@ -100,34 +100,34 @@ export default function Home() {
   return <main className="relative min-h-dvh overflow-hidden bg-black text-white">
     <div className="mx-auto flex min-h-dvh max-w-lg flex-col px-6 pb-[max(28px,env(safe-area-inset-bottom))] pt-[max(30px,env(safe-area-inset-top))]">
       <header className="flex h-12 items-center justify-between">
-        <button onClick={reset} className="text-sm text-white/48">{type ? '취소' : 'Deep Note'}</button>
-        <div className="flex items-center gap-2 text-xs text-white/38"><span className="size-1.5 rounded-full bg-[#9b8cff]"/>{type ? `${step + 1} / ${flows[type].length}` : '몽글이 준비 중'}</div>
-        <button onClick={reset} aria-label="처음부터" className="grid size-9 place-items-center text-white/42"><RotateCcw className="size-4"/></button>
+        <button onClick={reset} className="min-h-11 min-w-11 text-sm text-white/72">{type ? '취소' : 'Deep Note'}</button>
+        <div className="flex items-center gap-2 text-xs text-white/62"><span className="size-1.5 rounded-full bg-[#a99cff]"/>{type ? `${step + 1} / ${flows[type].length}` : '몽글이 준비 중'}</div>
+        <button onClick={reset} aria-label="처음부터" className="grid size-11 place-items-center text-white/70 active:opacity-60"><RotateCcw className="size-4"/></button>
       </header>
 
       {!type && <section className="flex flex-1 flex-col items-center justify-center pb-12 text-center">
         <img src="/bear-guide.png" alt="기록 친구 몽글" className="h-52 w-52 object-contain"/>
         <p className="mt-7 text-[11px] font-bold uppercase tracking-[.2em] text-[#9b8cff]">오늘의 기록</p>
         <h1 className="mt-3 text-[28px] font-bold leading-[1.28] tracking-[-.045em]">무슨 이야기를<br/>꺼내볼까?</h1>
-        <p className="mt-3 max-w-[260px] text-sm leading-6 text-white/35">네 활동을 보며 기록할 만한 순간을 골랐어. 하나만 선택해줘.</p>
-        <div className="mt-9 w-full space-y-3">{topicChoices.map((topic) => <button key={topic.label} onClick={() => begin(topic.type)} className="flex min-h-14 w-full items-center justify-center rounded-2xl border border-white/20 bg-white/[.025] px-5 py-3 text-center text-sm font-semibold text-white/82 shadow-[inset_0_0_0_1px_rgba(255,255,255,.025)] transition hover:border-[#9b8cff]/65 hover:bg-[#9b8cff]/10 active:scale-[.985] active:border-[#9b8cff]">{topic.label}</button>)}</div>
+        <p className="mt-3 max-w-[280px] text-sm leading-6 text-white/64">네 활동을 보며 기록할 만한 순간을 골랐어. 하나만 선택해줘.</p>
+        <div className="mt-9 w-full space-y-3">{topicChoices.map((topic) => <button key={topic.label} onClick={() => begin(topic.type)} className="flex min-h-16 w-full touch-manipulation items-center justify-center rounded-2xl border border-white/35 bg-[#171717] px-5 py-3 text-center text-[15px] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,.07),0_5px_18px_rgba(0,0,0,.28)] active:scale-[.985] active:border-[#a99cff] active:bg-[#24212f]">{topic.label}</button>)}</div>
       </section>}
 
       {type && !complete && <section className="flex flex-1 flex-col items-center text-center">
-        <div className="mt-[8vh] flex items-center gap-2 text-sm text-white/30"><span className={`size-2 rounded-full ${listening ? 'animate-pulse bg-[#d85b3d]' : 'bg-white/15'}`}/>{listening ? formatTime(seconds) : current?.lens}</div>
+        <div className="mt-[8vh] flex items-center gap-2 text-sm text-white/58"><span className={`size-2 rounded-full ${listening ? 'animate-pulse bg-[#d85b3d]' : 'bg-white/35'}`}/>{listening ? formatTime(seconds) : current?.lens}</div>
         <img src="/bear-guide.png" alt="질문하는 몽글" className="mt-5 h-28 w-28 object-contain opacity-90"/>
-        <h1 className="mt-5 max-w-[360px] text-[25px] font-bold leading-[1.38] tracking-[-.045em] text-white/84">{current?.text}</h1>
+        <h1 className="mt-5 max-w-[360px] text-[25px] font-bold leading-[1.38] tracking-[-.045em] text-white">{current?.text}</h1>
 
         <div className="mt-auto w-full pb-3">
           <div className="mb-8 flex h-14 items-center justify-center gap-[7px]" aria-hidden="true">{Array.from({ length: 19 }).map((_, i) => <span key={i} className={`wave-bar w-[3px] rounded-full ${listening ? 'bg-white/75' : 'bg-white/18'}`} style={{ height: listening ? `${12 + ((i * 17) % 34)}px` : '12px', animationDelay: `${i * 45}ms` }}/>)}</div>
-          {transcript && <p className="mx-auto mb-7 line-clamp-3 max-w-sm text-sm leading-6 text-white/38">{transcript}</p>}
-          {typed && <textarea autoFocus value={transcript} onChange={(e) => setTranscript(e.target.value)} placeholder="여기에 편하게 적어줘…" className="mb-7 min-h-28 w-full resize-none rounded-2xl border border-white/10 bg-white/[.04] p-4 text-left text-base outline-none placeholder:text-white/20 focus:border-[#9b8cff]/60"/>}
+          {transcript && <p className="mx-auto mb-7 line-clamp-3 max-w-sm text-sm leading-6 text-white/68">{transcript}</p>}
+          {typed && <textarea autoFocus value={transcript} onChange={(e) => setTranscript(e.target.value)} placeholder="여기에 편하게 적어줘…" className="mb-7 min-h-28 w-full resize-none rounded-2xl border border-white/35 bg-[#171717] p-4 text-left text-base text-white outline-none placeholder:text-white/42 focus:border-[#a99cff]"/>}
           <div className="grid grid-cols-[1fr_84px_1fr] items-center">
-            <button onClick={() => setTyped((value) => !value)} className="grid size-12 justify-self-start place-items-center rounded-full border border-white/15 bg-white/[.025] text-white/55">{typed ? <X className="size-5"/> : <Keyboard className="size-5"/>}</button>
+            <button onClick={() => setTyped((value) => !value)} className="grid size-12 touch-manipulation justify-self-start place-items-center rounded-full border border-white/35 bg-[#1a1a1a] text-white active:scale-95 active:border-[#a99cff]">{typed ? <X className="size-5"/> : <Keyboard className="size-5"/>}</button>
             {!listening ? <button onClick={startListening} aria-label="녹음 시작" className="grid size-[84px] place-items-center rounded-full bg-white text-black shadow-[0_0_0_10px_rgba(255,255,255,.05)]"><Mic className="size-7"/></button> : <button onClick={pause} aria-label="일시 정지" className="grid size-[84px] place-items-center rounded-full bg-white text-black shadow-[0_0_0_10px_rgba(255,255,255,.05)]"><Pause className="size-7" fill="currentColor"/></button>}
-            <button onClick={saveAnswer} disabled={!transcript.trim()} className="grid size-14 justify-self-end place-items-center rounded-full border border-white/20 bg-white/[.055] text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,.025)] disabled:opacity-20" aria-label="답변 저장하고 다음"><Square className="size-4" fill="currentColor"/></button>
+            <button onClick={saveAnswer} disabled={!transcript.trim()} className="grid size-14 touch-manipulation justify-self-end place-items-center rounded-full border border-white/40 bg-[#202020] text-white shadow-[inset_0_1px_0_rgba(255,255,255,.08)] active:scale-95 active:border-[#a99cff] disabled:border-white/15 disabled:text-white/25" aria-label="답변 저장하고 다음"><Square className="size-4" fill="currentColor"/></button>
           </div>
-          <p className="mt-5 text-xs text-white/22">말을 멈춘 뒤 오른쪽 버튼을 누르면 다음 질문으로 넘어가</p>
+          <p className="mt-5 text-xs text-white/52">말을 멈춘 뒤 오른쪽 버튼을 누르면 다음 질문으로 넘어가</p>
         </div>
       </section>}
 
@@ -136,9 +136,9 @@ export default function Home() {
         <img src="/bear-guide.png" alt="기록을 마친 몽글" className="mt-6 h-36 w-36 object-contain"/>
         <p className="mt-5 text-[11px] font-bold uppercase tracking-[.2em] text-[#9b8cff]">기록 완료</p>
         <h1 className="mt-3 text-2xl font-bold leading-9 tracking-[-.04em]">네 생각의 결을<br/>한 장에 담았어.</h1>
-        <p className="mt-3 text-sm leading-6 text-white/35">결론만 줄이지 않고 장면, 감정, 선택과 고민을 나누어 보존했어.</p>
-        <div className="mt-9 grid w-full grid-cols-2 gap-2"><button onClick={download} className="flex h-14 items-center justify-center gap-2 rounded-2xl bg-white text-sm font-bold text-black"><Download className="size-4"/>Markdown</button><button onClick={share} className="flex h-14 items-center justify-center gap-2 rounded-2xl border border-white/10 bg-white/[.04] text-sm font-bold"><Share2 className="size-4"/>공유하기</button></div>
-        <button onClick={reset} className="mt-7 text-sm text-white/35">새 이야기 시작</button>
+        <p className="mt-3 text-sm leading-6 text-white/64">결론만 줄이지 않고 장면, 감정, 선택과 고민을 나누어 보존했어.</p>
+        <div className="mt-9 grid w-full grid-cols-2 gap-3"><button onClick={download} className="flex h-14 touch-manipulation items-center justify-center gap-2 rounded-2xl border border-white bg-white text-sm font-bold text-black active:scale-[.98]"><Download className="size-4"/>Markdown</button><button onClick={share} className="flex h-14 touch-manipulation items-center justify-center gap-2 rounded-2xl border border-white/35 bg-[#171717] text-sm font-bold text-white active:scale-[.98] active:border-[#a99cff]"><Share2 className="size-4"/>공유하기</button></div>
+        <button onClick={reset} className="mt-7 min-h-11 px-4 text-sm text-white/70 active:opacity-60">새 이야기 시작</button>
       </section>}
     </div>
   </main>;
