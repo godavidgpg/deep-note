@@ -108,15 +108,15 @@ export default function Home() {
       {!type && <section className="flex flex-1 flex-col items-center justify-center pb-12 text-center">
         <img src="/bear-guide.png" alt="기록 친구 몽글" className="h-52 w-52 object-contain"/>
         <p className="mt-7 text-[11px] font-bold uppercase tracking-[.2em] text-[#9b8cff]">오늘의 기록</p>
-        <h1 className="mt-3 text-[28px] font-bold leading-[1.28] tracking-[-.045em]">무슨 이야기를<br/>꺼내볼까?</h1>
-        <p className="mt-3 max-w-[280px] text-sm leading-6 text-white/64">네 활동을 보며 기록할 만한 순간을 골랐어. 하나만 선택해줘.</p>
+        <h1 className="mt-3 break-keep text-balance text-[28px] font-bold leading-[1.28] tracking-[-.045em]">무슨 이야기를<br/>꺼내볼까?</h1>
+        <p className="mt-3 max-w-[280px] break-keep text-pretty text-sm leading-6 text-white/64">네 활동을 보며 기록할 만한 순간을 골랐어. 하나만 선택해줘.</p>
         <div className="mt-9 w-full space-y-3">{topicChoices.map((topic) => <button key={topic.label} onClick={() => begin(topic.type)} className="flex min-h-16 w-full touch-manipulation items-center justify-center rounded-2xl border border-white/35 bg-[#171717] px-5 py-3 text-center text-[15px] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,.07),0_5px_18px_rgba(0,0,0,.28)] active:scale-[.985] active:border-[#a99cff] active:bg-[#24212f]">{topic.label}</button>)}</div>
       </section>}
 
       {type && !complete && <section className="flex flex-1 flex-col items-center text-center">
         <div className="mt-[8vh] flex items-center gap-2 text-sm text-white/58"><span className={`size-2 rounded-full ${listening ? 'animate-pulse bg-[#d85b3d]' : 'bg-white/35'}`}/>{listening ? formatTime(seconds) : current?.lens}</div>
         <img src="/bear-guide.png" alt="질문하는 몽글" className="mt-5 h-28 w-28 object-contain opacity-90"/>
-        <h1 className="mt-5 max-w-[360px] text-[25px] font-bold leading-[1.38] tracking-[-.045em] text-white">{current?.text}</h1>
+        <h1 className="mt-5 max-w-[350px] break-keep text-balance text-[25px] font-bold leading-[1.42] tracking-[-.045em] text-white">{current?.text}</h1>
 
         <div className="mt-auto w-full pb-3">
           <div className="mb-8 flex h-14 items-center justify-center gap-[7px]" aria-hidden="true">{Array.from({ length: 19 }).map((_, i) => <span key={i} className={`wave-bar w-[3px] rounded-full ${listening ? 'bg-white/75' : 'bg-white/18'}`} style={{ height: listening ? `${12 + ((i * 17) % 34)}px` : '12px', animationDelay: `${i * 45}ms` }}/>)}</div>
