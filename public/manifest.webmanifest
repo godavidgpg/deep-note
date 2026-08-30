@@ -7,5 +7,14 @@
   "background_color": "#070707",
   "theme_color": "#070707",
   "lang": "ko",
-  "orientation": "portrait"
+  "orientation": "portrait",
+  "categories": ["productivity", "lifestyle"],
+  "icons": [
+    {
+      "src": "/app-icon.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
 }
