@@ -110,7 +110,7 @@ export default function Home() {
         <p className="mt-7 text-[11px] font-bold uppercase tracking-[.2em] text-[#9b8cff]">오늘의 기록</p>
         <h1 className="mt-3 text-[28px] font-bold leading-[1.28] tracking-[-.045em]">무슨 이야기를<br/>꺼내볼까?</h1>
         <p className="mt-3 max-w-[260px] text-sm leading-6 text-white/35">네 활동을 보며 기록할 만한 순간을 골랐어. 하나만 선택해줘.</p>
-        <div className="mt-9 w-full space-y-2">{topicChoices.map((topic) => <button key={topic.label} onClick={() => begin(topic.type)} className="w-full rounded-2xl border border-white/[.08] bg-white/[.035] px-5 py-4 text-left text-sm font-medium text-white/76 transition active:scale-[.985] active:bg-white/[.07]">{topic.label}</button>)}</div>
+        <div className="mt-9 w-full space-y-3">{topicChoices.map((topic) => <button key={topic.label} onClick={() => begin(topic.type)} className="flex min-h-14 w-full items-center justify-center rounded-2xl border border-white/20 bg-white/[.025] px-5 py-3 text-center text-sm font-semibold text-white/82 shadow-[inset_0_0_0_1px_rgba(255,255,255,.025)] transition hover:border-[#9b8cff]/65 hover:bg-[#9b8cff]/10 active:scale-[.985] active:border-[#9b8cff]">{topic.label}</button>)}</div>
       </section>}
 
       {type && !complete && <section className="flex flex-1 flex-col items-center text-center">
@@ -123,9 +123,9 @@ export default function Home() {
           {transcript && <p className="mx-auto mb-7 line-clamp-3 max-w-sm text-sm leading-6 text-white/38">{transcript}</p>}
           {typed && <textarea autoFocus value={transcript} onChange={(e) => setTranscript(e.target.value)} placeholder="여기에 편하게 적어줘…" className="mb-7 min-h-28 w-full resize-none rounded-2xl border border-white/10 bg-white/[.04] p-4 text-left text-base outline-none placeholder:text-white/20 focus:border-[#9b8cff]/60"/>}
           <div className="grid grid-cols-[1fr_84px_1fr] items-center">
-            <button onClick={() => setTyped((value) => !value)} className="justify-self-start text-sm text-white/40">{typed ? <X className="mx-auto size-5"/> : <Keyboard className="mx-auto size-5"/>}</button>
+            <button onClick={() => setTyped((value) => !value)} className="grid size-12 justify-self-start place-items-center rounded-full border border-white/15 bg-white/[.025] text-white/55">{typed ? <X className="size-5"/> : <Keyboard className="size-5"/>}</button>
             {!listening ? <button onClick={startListening} aria-label="녹음 시작" className="grid size-[84px] place-items-center rounded-full bg-white text-black shadow-[0_0_0_10px_rgba(255,255,255,.05)]"><Mic className="size-7"/></button> : <button onClick={pause} aria-label="일시 정지" className="grid size-[84px] place-items-center rounded-full bg-white text-black shadow-[0_0_0_10px_rgba(255,255,255,.05)]"><Pause className="size-7" fill="currentColor"/></button>}
-            <button onClick={saveAnswer} disabled={!transcript.trim()} className="grid size-14 justify-self-end place-items-center rounded-full bg-white/[.09] text-white disabled:opacity-20" aria-label="답변 저장하고 다음"><Square className="size-4" fill="currentColor"/></button>
+            <button onClick={saveAnswer} disabled={!transcript.trim()} className="grid size-14 justify-self-end place-items-center rounded-full border border-white/20 bg-white/[.055] text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,.025)] disabled:opacity-20" aria-label="답변 저장하고 다음"><Square className="size-4" fill="currentColor"/></button>
           </div>
           <p className="mt-5 text-xs text-white/22">말을 멈춘 뒤 오른쪽 버튼을 누르면 다음 질문으로 넘어가</p>
         </div>
