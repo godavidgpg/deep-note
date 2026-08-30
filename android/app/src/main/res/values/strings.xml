@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Deep Note</string>
+    <string name="title_activity_main">Deep Note</string>
+    <string name="package_name">com.godavidgpg.deepnote</string>
+    <string name="custom_url_scheme">com.godavidgpg.deepnote</string>
+</resources>

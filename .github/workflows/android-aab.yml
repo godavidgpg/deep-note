@@ -1,0 +1,68 @@
+name: Android AAB
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Build a Play-signed release using repository secrets
+        required: true
+        default: false
+        type: boolean
+  push:
+    branches: [master]
+    paths:
+      - 'app/**'
+      - 'mobile/**'
+      - 'android/**'
+      - 'assets/**'
+      - 'capacitor.config.ts'
+      - 'vite.mobile.config.ts'
+      - 'package.json'
+      - 'package-lock.json'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - uses: android-actions/setup-android@v3
+      - run: npm ci
+      - run: npm run build:mobile
+      - run: npx cap sync android
+      - name: Decode Play upload key
+        if: ${{ inputs.release == true }}
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || (echo "Missing Android signing secrets" && exit 1)
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/deep-note-upload.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/deep-note-upload.jks" >> "$GITHUB_ENV"
+      - name: Build test AAB
+        if: ${{ inputs.release != true }}
+        working-directory: android
+        run: ./gradlew bundleDebug
+      - name: Build Play release AAB
+        if: ${{ inputs.release == true }}
+        working-directory: android
+        run: ./gradlew bundleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deep-note-aab
+          path: android/app/build/outputs/bundle/**/*.aab
+          if-no-files-found: error
+          retention-days: 14

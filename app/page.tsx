@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { SpeechRecognition } from '@capacitor-community/speech-recognition';
 import { Check, Download, Keyboard, Mic, Pause, RotateCcw, Share2, Square, X } from 'lucide-react';
 
 type CaptureType = 'experience' | 'idea' | 'project' | 'career';
@@ -80,20 +82,33 @@ export default function Home() {
   }, [answers, type]);
 
   function begin(selected: CaptureType) { setType(selected); setStep(0); setAnswers([]); setComplete(false); setTranscript(''); setSeconds(0); }
-  function startListening() {
+  async function startListening() {
+    if (Capacitor.isNativePlatform()) {
+      const availability = await SpeechRecognition.available();
+      if (!availability.available) { setTyped(true); return; }
+      let permission = await SpeechRecognition.checkPermissions();
+      if (permission.speechRecognition !== 'granted') permission = await SpeechRecognition.requestPermissions();
+      if (permission.speechRecognition !== 'granted') { setTyped(true); return; }
+      await SpeechRecognition.removeAllListeners();
+      await SpeechRecognition.addListener('partialResults', ({ matches }) => setTranscript(matches[0] ?? ''));
+      await SpeechRecognition.addListener('listeningState', ({ status }) => setListening(status === 'started'));
+      await SpeechRecognition.start({ language: 'ko-KR', maxResults: 1, partialResults: true, popup: false });
+      setListening(true); setSeconds(0);
+      return;
+    }
     const SpeechCtor = (window as unknown as { webkitSpeechRecognition?: new () => SpeechRecognitionLike; SpeechRecognition?: new () => SpeechRecognitionLike }).SpeechRecognition ?? (window as unknown as { webkitSpeechRecognition?: new () => SpeechRecognitionLike }).webkitSpeechRecognition;
     if (!SpeechCtor) { setTyped(true); return; }
     const recognition = new SpeechCtor(); recognition.lang = 'ko-KR'; recognition.continuous = true; recognition.interimResults = true;
     recognition.onresult = (event) => { let text = ''; for (let i = 0; i < event.results.length; i++) text += event.results[i][0].transcript; setTranscript(text); };
     recognition.onend = () => setListening(false); recognitionRef.current = recognition; recognition.start(); setListening(true); setSeconds(0);
   }
-  function pause() { recognitionRef.current?.stop(); setListening(false); }
+  function pause() { if (Capacitor.isNativePlatform()) void SpeechRecognition.stop().catch(() => undefined); else recognitionRef.current?.stop(); setListening(false); }
   function saveAnswer() {
     const answer = transcript.trim(); if (!answer) return;
-    const nextAnswers = [...answers, answer]; setAnswers(nextAnswers); setTranscript(''); setSeconds(0); setListening(false); recognitionRef.current?.stop();
+    const nextAnswers = [...answers, answer]; setAnswers(nextAnswers); setTranscript(''); setSeconds(0); setListening(false); if (Capacitor.isNativePlatform()) void SpeechRecognition.stop().catch(() => undefined); else recognitionRef.current?.stop();
     if (!type || step >= flows[type].length - 1) setComplete(true); else setStep((value) => value + 1);
   }
-  function reset() { recognitionRef.current?.stop(); setType(null); setStep(0); setAnswers([]); setTranscript(''); setListening(false); setComplete(false); setTyped(false); setSeconds(0); }
+  function reset() { if (Capacitor.isNativePlatform()) void SpeechRecognition.stop().catch(() => undefined); else recognitionRef.current?.stop(); setType(null); setStep(0); setAnswers([]); setTranscript(''); setListening(false); setComplete(false); setTyped(false); setSeconds(0); }
   function download() { const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `Mongle-${new Date().toISOString().slice(0, 10)}.md`; a.click(); URL.revokeObjectURL(url); }
   async function share() { if (navigator.share) await navigator.share({ title: '몽글과 나눈 기록', text: markdown }); else await navigator.clipboard.writeText(markdown); }
 
