@@ -46,6 +46,7 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: npm run build:mobile
       - run: npx cap sync android
+      - run: chmod +x android/gradlew
       - name: Decode Play upload key
         if: ${{ inputs.release == true }}
         env:
