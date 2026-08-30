@@ -1,112 +1,145 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUp, BookOpenText, Bot, Brain, Check, ChevronRight, Download, GitBranch, Lightbulb, Mic, RotateCcw, Share2, Sparkles, Target } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
-import { Progress } from '@/components/ui/progress';
-import { Textarea } from '@/components/ui/textarea';
+import { Check, Download, Keyboard, Mic, Pause, RotateCcw, Share2, Square, X } from 'lucide-react';
 
 type CaptureType = 'experience' | 'idea' | 'project' | 'career';
-type Message = { role: 'guide' | 'me'; text: string; lens?: string };
-type TopicCandidate = { source: 'GitHub' | 'Codex·Claude'; title: string; reason: string; prompt: string };
-const captureTypes = [
-  { id: 'experience' as const, label: '경험', description: '사건 속 나를 복원하기', icon: Sparkles },
-  { id: 'idea' as const, label: '아이디어', description: '떠오른 이유부터 파고들기', icon: Lightbulb },
-  { id: 'project' as const, label: '프로젝트', description: '판단과 시행착오 남기기', icon: Target },
-  { id: 'career' as const, label: '커리어', description: '나만의 강점 언어화하기', icon: BookOpenText },
-];
-const questions: Record<CaptureType, Array<{ lens: string; text: string }>> = {
+type SpeechRecognitionLike = {
+  lang: string; continuous: boolean; interimResults: boolean;
+  start(): void; stop(): void;
+  onresult: ((event: { results: ArrayLike<{ 0: { transcript: string }; isFinal: boolean }> }) => void) | null;
+  onend: (() => void) | null;
+};
+
+const flows: Record<CaptureType, Array<{ lens: string; text: string }>> = {
   experience: [
-    { lens: '장면', text: '그 경험을 한 장면으로 다시 본다면, 어디에서 무슨 일이 벌어지고 있었나요?' },
-    { lens: '감정', text: '그 순간 가장 강했던 감정은 무엇이었고, 몸이나 행동에는 어떻게 나타났나요?' },
-    { lens: '선택', text: '그때 여러 선택지 중 실제로 무엇을 택했나요? 다른 선택을 하지 않은 이유도 궁금해요.' },
-    { lens: '갈등', text: '겉으로 드러나지 않았지만 혼자 고민하거나 불편했던 지점이 있었나요?' },
-    { lens: '해석', text: '지금 돌아보면 그 경험은 당신의 어떤 취향이나 일하는 방식을 보여주나요?' },
-    { lens: '전이', text: '이 경험에서 얻은 감각을 블로그, 개발, 기획 중 다른 일에 옮긴다면 어떻게 쓸 수 있을까요?' },
+    { lens: '장면', text: '그 일을 한 장면처럼 떠올려봐. 어디서 무슨 일이 있었어?' },
+    { lens: '감정', text: '그 순간 제일 크게 느낀 감정은 뭐였어?' },
+    { lens: '선택', text: '다른 선택도 있었을 텐데, 왜 결국 그렇게 했어?' },
+    { lens: '속마음', text: '겉으로 말하지 않았지만 혼자 걸렸던 부분도 있었어?' },
+    { lens: '나다움', text: '지금 보니 여기서 네 취향이나 일하는 방식이 드러난 부분은 뭐야?' },
+    { lens: '연결', text: '이 경험을 블로그, 개발, 기획 중 어디에 다시 써보고 싶어?' },
   ],
   idea: [
-    { lens: '발화점', text: '이 아이디어가 떠오르기 직전에 어떤 불편이나 장면을 마주했나요?' },
-    { lens: '사람', text: '가장 먼저 도움받았으면 하는 사람은 누구이고, 지금은 어떻게 버티고 있나요?' },
-    { lens: '개인성', text: '비슷한 해결책이 있어도 당신이 굳이 만들고 싶은 이유는 무엇인가요?' },
-    { lens: '긴장', text: '편리함과 깊이처럼, 이 아이디어 안에서 동시에 지키기 어려운 두 가치는 무엇인가요?' },
-    { lens: '검증', text: '일주일 안에 가장 작게 시험한다면 무엇을 만들고 어떤 반응을 확인할까요?' },
-    { lens: '확장', text: '잘된다면 블로그·개발·기획·커리어에 각각 어떤 자산으로 남을까요?' },
+    { lens: '발화점', text: '그 아이디어가 떠오르기 직전에 어떤 불편이 있었어?' },
+    { lens: '사람', text: '누가 가장 먼저 도움받았으면 좋겠어?' },
+    { lens: '개인성', text: '비슷한 게 있어도 네가 굳이 만들고 싶은 이유는 뭐야?' },
+    { lens: '긴장', text: '둘 다 지키고 싶지만 서로 충돌하는 가치는 뭐가 있을까?' },
+    { lens: '실험', text: '일주일 안에 아주 작게 시험한다면 무엇부터 보여줄래?' },
+    { lens: '확장', text: '잘된다면 네 커리어에는 어떤 증거로 남을까?' },
   ],
   project: [
-    { lens: '문제', text: '이 프로젝트가 해결하려는 진짜 문제를 실제 사례 하나로 설명해 주세요.' },
-    { lens: '판단', text: '처음 세운 가설과 선택 기준은 무엇이었나요?' },
-    { lens: '마찰', text: '예상과 달랐던 점, 실패했거나 다시 만든 부분은 무엇인가요?' },
-    { lens: '색', text: '누가 시켜서가 아니라 당신이 중요하다고 여겨 추가한 기준이 있나요?' },
-    { lens: '증거', text: '결과를 보여줄 수 있는 수치, 사용자 반응, 산출물은 무엇인가요?' },
-    { lens: '회고', text: '다시 시작한다면 유지할 것 하나와 바꿀 것 하나는 무엇인가요?' },
+    { lens: '문제', text: '이 프로젝트가 해결하려는 문제를 실제 장면으로 들려줘.' },
+    { lens: '판단', text: '처음 세운 가설과 선택 기준은 뭐였어?' },
+    { lens: '마찰', text: '예상과 달라서 막혔거나 다시 만든 부분은 어디야?' },
+    { lens: '내 기준', text: '누가 시켜서가 아니라 네가 중요해서 추가한 기준이 있어?' },
+    { lens: '증거', text: '결과를 보여주는 숫자, 반응, 산출물은 뭐가 남았어?' },
+    { lens: '회고', text: '다시 한다면 유지할 것 하나와 바꿀 것 하나는 뭐야?' },
   ],
   career: [
-    { lens: '에너지', text: '최근 시간 가는 줄 모르고 몰입했던 일은 무엇이었나요?' },
-    { lens: '반복', text: '분야가 달라도 반복해서 맡거나 스스로 챙기는 역할이 있나요?' },
-    { lens: '기준', text: '남들은 충분하다고 했지만 당신은 그냥 넘기지 못했던 품질 기준이 있나요?' },
-    { lens: '타인', text: '주변에서 당신에게 자주 부탁하거나 인정하는 능력은 무엇인가요?' },
-    { lens: '증거', text: '그 강점을 말이 아니라 결과로 증명할 경험을 하나 골라볼까요?' },
-    { lens: '방향', text: '앞으로 더 자주 하고 싶은 일과 덜 하고 싶은 일을 각각 말해 주세요.' },
+    { lens: '에너지', text: '최근 시간 가는 줄 모르고 했던 일은 뭐였어?' },
+    { lens: '반복', text: '분야가 달라도 네가 자꾸 먼저 챙기는 역할이 있어?' },
+    { lens: '기준', text: '남들은 충분하다고 했는데 너는 넘기지 못했던 게 있었어?' },
+    { lens: '타인의 눈', text: '주변에서 너에게 자주 부탁하는 능력은 뭐야?' },
+    { lens: '증거', text: '그 강점을 결과로 보여줄 경험을 하나 골라볼까?' },
+    { lens: '방향', text: '앞으로 더 자주 하고 싶은 일과 덜 하고 싶은 일은 뭐야?' },
   ],
 };
-const starter: Message = { role: 'guide', text: '정리해서 말하려고 애쓰지 않아도 괜찮아요. 오늘 남기고 싶은 일을 있는 그대로 한두 문장으로 시작해 주세요.', lens: '시작' };
+
+const topicChoices = [
+  { label: '최근 AI 결과를 고친 일', type: 'project' as const },
+  { label: '새로 떠오른 아이디어', type: 'idea' as const },
+  { label: '오늘 기억에 남은 일', type: 'experience' as const },
+  { label: '요즘 커리어 고민', type: 'career' as const },
+];
+
+function formatTime(seconds: number) { return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`; }
 
 export default function Home() {
-  const [type, setType] = useState<CaptureType>('experience');
-  const [messages, setMessages] = useState<Message[]>([starter]);
-  const [draft, setDraft] = useState('');
-  const [saved, setSaved] = useState(false);
-  const [showCard, setShowCard] = useState(false);
-  const [topics, setTopics] = useState<TopicCandidate[]>([
-    { source: 'Codex·Claude', title: '최근 AI 작업에서 내가 직접 고친 기준', reason: '결과물보다 수정 이유에 사용자 색이 많이 남습니다.', prompt: '최근 AI가 만든 결과를 보고 그냥 넘기지 못해 직접 고친 일이 있었어.' },
-  ]);
-  const endRef = useRef<HTMLDivElement>(null);
+  const [type, setType] = useState<CaptureType | null>(null);
+  const [step, setStep] = useState(0);
+  const [answers, setAnswers] = useState<string[]>([]);
+  const [listening, setListening] = useState(false);
+  const [seconds, setSeconds] = useState(0);
+  const [transcript, setTranscript] = useState('');
+  const [typed, setTyped] = useState(false);
+  const [complete, setComplete] = useState(false);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+
+  const current = type ? flows[type][step] : null;
   useEffect(() => {
-    const raw = localStorage.getItem('deep-note-session');
-    if (raw) try { const data = JSON.parse(raw); setType(data.type ?? 'experience'); setMessages(data.messages?.length ? data.messages : [starter]); } catch {}
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => undefined);
-    fetch('https://api.github.com/users/godavidgpg/events/public?per_page=20')
-      .then((response) => response.ok ? response.json() : [])
-      .then((events: Array<{ type?: string; repo?: { name?: string }; payload?: { commits?: Array<{ message?: string }> } }>) => {
-        const push = events.find((event) => event.type === 'PushEvent' && event.repo?.name);
-        if (!push) return;
-        const repo = push.repo?.name?.split('/').pop() ?? '최근 프로젝트';
-        const commit = push.payload?.commits?.[0]?.message?.split('\n')[0];
-        setTopics((current) => [{ source: 'GitHub', title: `${repo}에서 최근 바꾼 것`, reason: commit ? `“${commit}” 뒤의 판단을 기록해 볼 수 있어요.` : '코드에는 남지 않은 선택 이유를 꺼내볼 수 있어요.', prompt: `${repo}에서 최근 작업한 내용을 이야기해볼게.` }, ...current]);
-      }).catch(() => undefined);
-  }, []);
-  useEffect(() => { localStorage.setItem('deep-note-session', JSON.stringify({ type, messages })); endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [type, messages]);
-  const answers = messages.filter((m) => m.role === 'me');
-  const progress = Math.min(100, Math.round((answers.length / questions[type].length) * 100));
+    if (!listening) return;
+    const timer = window.setInterval(() => setSeconds((value) => value + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [listening]);
+
   const markdown = useMemo(() => {
-    const title = answers[0]?.text.slice(0, 42) || '아직 제목이 없는 기록';
-    const sections = answers.map((answer, i) => `## ${questions[type][i]?.lens ?? `관점 ${i + 1}`}\n\n> ${questions[type][i]?.text ?? ''}\n\n${answer.text}`).join('\n\n');
-    return `---\ntype: ${type}\ncreated: ${new Date().toISOString()}\nstatus: inbox\ntags: [second-brain, 대화기록]\n---\n\n# ${title}\n\n${sections}\n\n## 다음 연결 후보\n\n- 블로그 소재로 발전할 수 있는가?\n- 프로젝트나 포트폴리오의 판단 근거가 되는가?\n- 나의 반복되는 취향·강점과 연결되는가?\n`;
+    if (!type) return '';
+    const sections = answers.map((answer, index) => `## ${flows[type][index].lens}\n\n> ${flows[type][index].text}\n\n${answer}`).join('\n\n');
+    return `---\ntype: ${type}\ncreated: ${new Date().toISOString()}\nstatus: inbox\ntags: [second-brain, 음성기록]\n---\n\n# ${answers[0]?.slice(0, 42) || '몽글과 나눈 기록'}\n\n${sections}\n\n## 다음 연결 후보\n\n- 블로그에서 내 경험과 색으로 활용할 수 있는가?\n- 프로젝트의 판단 근거가 되는가?\n- 반복되는 취향·강점과 연결되는가?\n`;
   }, [answers, type]);
-  function chooseType(next: CaptureType) { if (answers.length && !confirm('현재 대화를 새 주제로 시작할까요?')) return; setType(next); setMessages([starter]); setShowCard(false); setSaved(false); }
-  function startTopic(topic: TopicCandidate) { setType('project'); setMessages([{ role: 'guide', lens: topic.source, text: `${topic.title}을 기록해볼까요? 먼저 무엇을 바꾸거나 만들고 있었는지, 그 직전 상황부터 들려주세요.` }]); setDraft(topic.prompt); setShowCard(false); }
-  function send() {
-    const text = draft.trim(); if (!text) return;
-    const updated = [...messages, { role: 'me' as const, text }]; const count = updated.filter((m) => m.role === 'me').length; setDraft('');
-    if (count >= questions[type].length) { setMessages([...updated, { role: 'guide', text: '좋아요. 사건뿐 아니라 감정, 판단, 갈등, 나다움까지 모였어요. 이제 한 장의 기록으로 묶어볼게요.', lens: '정리' }]); setShowCard(true); }
-    else { const q = questions[type][count]; setMessages([...updated, { role: 'guide', text: q.text, lens: q.lens }]); }
+
+  function begin(selected: CaptureType) { setType(selected); setStep(0); setAnswers([]); setComplete(false); setTranscript(''); setSeconds(0); }
+  function startListening() {
+    const SpeechCtor = (window as unknown as { webkitSpeechRecognition?: new () => SpeechRecognitionLike; SpeechRecognition?: new () => SpeechRecognitionLike }).SpeechRecognition ?? (window as unknown as { webkitSpeechRecognition?: new () => SpeechRecognitionLike }).webkitSpeechRecognition;
+    if (!SpeechCtor) { setTyped(true); return; }
+    const recognition = new SpeechCtor(); recognition.lang = 'ko-KR'; recognition.continuous = true; recognition.interimResults = true;
+    recognition.onresult = (event) => { let text = ''; for (let i = 0; i < event.results.length; i++) text += event.results[i][0].transcript; setTranscript(text); };
+    recognition.onend = () => setListening(false); recognitionRef.current = recognition; recognition.start(); setListening(true); setSeconds(0);
   }
-  function reset() { setMessages([starter]); setDraft(''); setShowCard(false); setSaved(false); }
-  function downloadMarkdown() { const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `DeepNote-${new Date().toISOString().slice(0, 10)}.md`; a.click(); URL.revokeObjectURL(url); setSaved(true); }
-  async function shareMarkdown() { if (navigator.share) await navigator.share({ title: 'Deep Note 기록', text: markdown }); else { await navigator.clipboard.writeText(markdown); setSaved(true); } }
-  return <main className="min-h-dvh bg-background pb-28 text-foreground">
-    <header className="sticky top-0 z-20 border-b border-border/70 bg-background/90 px-4 py-3 backdrop-blur-xl"><div className="mx-auto flex max-w-3xl items-center justify-between"><div className="flex items-center gap-2.5"><div className="grid size-9 place-items-center rounded-2xl bg-primary text-primary-foreground shadow-sm"><Brain className="size-5" /></div><div><h1 className="text-[15px] font-bold tracking-tight">Deep Note</h1><p className="text-[11px] text-muted-foreground">파일에 빠진 나를 다시 묻는 기록</p></div></div><Button aria-label="새 대화" variant="ghost" size="icon" onClick={reset}><RotateCcw /></Button></div></header>
-    <div className="mx-auto max-w-3xl px-4 pt-5">
-      <section className="mb-6" aria-labelledby="topic-heading"><div className="mb-3 flex items-center justify-between"><div><p className="eyebrow">오늘의 인터뷰 후보</p><h2 id="topic-heading" className="mt-1 text-lg font-extrabold tracking-[-0.03em]">기록할 만한 순간을 먼저 찾았어요.</h2></div><Badge variant="outline" className="rounded-full">{topics.length}</Badge></div><div className="space-y-2">{topics.slice(0, 2).map((topic) => <button key={`${topic.source}-${topic.title}`} onClick={() => startTopic(topic)} className="flex w-full items-center gap-3 rounded-2xl border border-border bg-card p-3 text-left shadow-sm transition active:scale-[.99]"><div className="grid size-10 shrink-0 place-items-center rounded-xl bg-secondary text-secondary-foreground">{topic.source === 'GitHub' ? <GitBranch className="size-4" /> : <Bot className="size-4" />}</div><div className="min-w-0 flex-1"><p className="text-[10px] font-bold uppercase tracking-wider text-primary">{topic.source}</p><p className="truncate text-sm font-bold">{topic.title}</p><p className="mt-0.5 line-clamp-2 text-[11px] leading-4 text-muted-foreground">{topic.reason}</p></div><ChevronRight className="size-4 shrink-0 text-muted-foreground" /></button>)}</div></section>
-      <section><div className="mb-3 flex items-end justify-between"><div><p className="eyebrow">오늘 무엇을 꺼내볼까요?</p><h2 className="mt-1 text-xl font-extrabold tracking-[-0.035em]">정리보다 먼저, 이야기부터.</h2></div><span className="text-xs font-semibold text-muted-foreground">{answers.length}/{questions[type].length}</span></div>
-      <div className="grid grid-cols-2 gap-2">{captureTypes.map((item) => { const Icon = item.icon; const active = item.id === type; return <button key={item.id} onClick={() => chooseType(item.id)} className={`rounded-2xl border p-3 text-left transition active:scale-[.98] ${active ? 'border-primary bg-primary text-primary-foreground shadow-lg shadow-primary/15' : 'border-border bg-card'}`}><div className="flex items-center gap-2"><Icon className="size-4" /><span className="text-sm font-bold">{item.label}</span></div><p className={`mt-1 text-[11px] ${active ? 'text-primary-foreground/70' : 'text-muted-foreground'}`}>{item.description}</p></button>; })}</div><Progress value={progress} className="mt-4 h-1.5" /></section>
-      <section className="mt-6 space-y-4" aria-label="대화">{messages.map((message, i) => <div key={`${message.role}-${i}`} className={message.role === 'me' ? 'flex justify-end' : 'flex justify-start'}><div className={message.role === 'me' ? 'max-w-[88%] rounded-[22px_22px_6px_22px] bg-foreground px-4 py-3 text-sm leading-6 text-background' : 'max-w-[92%]'}>{message.role === 'guide' ? <Card className="gap-2 rounded-[6px_22px_22px_22px] border-border/70 p-4 shadow-sm"><Badge variant="secondary" className="w-fit rounded-full text-[10px]">{message.lens}</Badge><p className="text-[15px] font-semibold leading-6 tracking-[-0.015em]">{message.text}</p></Card> : message.text}</div></div>)}<div ref={endRef} /></section>
-      {showCard && <Card className="mt-6 gap-4 rounded-3xl border-primary/15 bg-card p-5 shadow-xl shadow-primary/8"><div className="flex items-start justify-between gap-3"><div><p className="eyebrow">Obsidian 카드 준비 완료</p><h3 className="mt-1 text-lg font-extrabold">말한 순서와 고민을 그대로 남겼어요.</h3></div><div className="grid size-10 shrink-0 place-items-center rounded-full bg-emerald-500/12 text-emerald-700"><Check /></div></div><p className="text-sm leading-6 text-muted-foreground">결론만 요약하지 않고 장면·감정·선택·갈등·해석을 각각 보존했습니다.</p><div className="grid grid-cols-2 gap-2"><Button className="h-11 rounded-xl" onClick={downloadMarkdown}><Download />Markdown</Button><Button className="h-11 rounded-xl" variant="outline" onClick={shareMarkdown}><Share2 />공유하기</Button></div>{saved && <p className="text-center text-xs font-semibold text-emerald-700">저장했어요. Obsidian에서 열 수 있어요.</p>}</Card>}
-      {!showCard && answers.length > 0 && <button onClick={() => setShowCard(true)} className="mt-5 w-full rounded-2xl border border-dashed border-primary/30 py-3 text-sm font-semibold text-primary">여기까지 임시 카드로 보기</button>}
-      <p className="mt-8 text-center text-[11px] leading-5 text-muted-foreground">기록은 우선 이 기기에 저장됩니다.<br />정답처럼 말하지 않아도 괜찮아요.</p>
+  function pause() { recognitionRef.current?.stop(); setListening(false); }
+  function saveAnswer() {
+    const answer = transcript.trim(); if (!answer) return;
+    const nextAnswers = [...answers, answer]; setAnswers(nextAnswers); setTranscript(''); setSeconds(0); setListening(false); recognitionRef.current?.stop();
+    if (!type || step >= flows[type].length - 1) setComplete(true); else setStep((value) => value + 1);
+  }
+  function reset() { recognitionRef.current?.stop(); setType(null); setStep(0); setAnswers([]); setTranscript(''); setListening(false); setComplete(false); setTyped(false); setSeconds(0); }
+  function download() { const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `Mongle-${new Date().toISOString().slice(0, 10)}.md`; a.click(); URL.revokeObjectURL(url); }
+  async function share() { if (navigator.share) await navigator.share({ title: '몽글과 나눈 기록', text: markdown }); else await navigator.clipboard.writeText(markdown); }
+
+  return <main className="relative min-h-dvh overflow-hidden bg-black text-white">
+    <div className="mx-auto flex min-h-dvh max-w-lg flex-col px-6 pb-[max(28px,env(safe-area-inset-bottom))] pt-[max(30px,env(safe-area-inset-top))]">
+      <header className="flex h-12 items-center justify-between">
+        <button onClick={reset} className="text-sm text-white/48">{type ? '취소' : 'Deep Note'}</button>
+        <div className="flex items-center gap-2 text-xs text-white/38"><span className="size-1.5 rounded-full bg-[#9b8cff]"/>{type ? `${step + 1} / ${flows[type].length}` : '몽글이 준비 중'}</div>
+        <button onClick={reset} aria-label="처음부터" className="grid size-9 place-items-center text-white/42"><RotateCcw className="size-4"/></button>
+      </header>
+
+      {!type && <section className="flex flex-1 flex-col items-center justify-center pb-12 text-center">
+        <img src="/bear-guide.png" alt="기록 친구 몽글" className="h-52 w-52 object-contain"/>
+        <p className="mt-7 text-[11px] font-bold uppercase tracking-[.2em] text-[#9b8cff]">오늘의 기록</p>
+        <h1 className="mt-3 text-[28px] font-bold leading-[1.28] tracking-[-.045em]">무슨 이야기를<br/>꺼내볼까?</h1>
+        <p className="mt-3 max-w-[260px] text-sm leading-6 text-white/35">네 활동을 보며 기록할 만한 순간을 골랐어. 하나만 선택해줘.</p>
+        <div className="mt-9 w-full space-y-2">{topicChoices.map((topic) => <button key={topic.label} onClick={() => begin(topic.type)} className="w-full rounded-2xl border border-white/[.08] bg-white/[.035] px-5 py-4 text-left text-sm font-medium text-white/76 transition active:scale-[.985] active:bg-white/[.07]">{topic.label}</button>)}</div>
+      </section>}
+
+      {type && !complete && <section className="flex flex-1 flex-col items-center text-center">
+        <div className="mt-[8vh] flex items-center gap-2 text-sm text-white/30"><span className={`size-2 rounded-full ${listening ? 'animate-pulse bg-[#d85b3d]' : 'bg-white/15'}`}/>{listening ? formatTime(seconds) : current?.lens}</div>
+        <img src="/bear-guide.png" alt="질문하는 몽글" className="mt-5 h-28 w-28 object-contain opacity-90"/>
+        <h1 className="mt-5 max-w-[360px] text-[25px] font-bold leading-[1.38] tracking-[-.045em] text-white/84">{current?.text}</h1>
+
+        <div className="mt-auto w-full pb-3">
+          <div className="mb-8 flex h-14 items-center justify-center gap-[7px]" aria-hidden="true">{Array.from({ length: 19 }).map((_, i) => <span key={i} className={`wave-bar w-[3px] rounded-full ${listening ? 'bg-white/75' : 'bg-white/18'}`} style={{ height: listening ? `${12 + ((i * 17) % 34)}px` : '12px', animationDelay: `${i * 45}ms` }}/>)}</div>
+          {transcript && <p className="mx-auto mb-7 line-clamp-3 max-w-sm text-sm leading-6 text-white/38">{transcript}</p>}
+          {typed && <textarea autoFocus value={transcript} onChange={(e) => setTranscript(e.target.value)} placeholder="여기에 편하게 적어줘…" className="mb-7 min-h-28 w-full resize-none rounded-2xl border border-white/10 bg-white/[.04] p-4 text-left text-base outline-none placeholder:text-white/20 focus:border-[#9b8cff]/60"/>}
+          <div className="grid grid-cols-[1fr_84px_1fr] items-center">
+            <button onClick={() => setTyped((value) => !value)} className="justify-self-start text-sm text-white/40">{typed ? <X className="mx-auto size-5"/> : <Keyboard className="mx-auto size-5"/>}</button>
+            {!listening ? <button onClick={startListening} aria-label="녹음 시작" className="grid size-[84px] place-items-center rounded-full bg-white text-black shadow-[0_0_0_10px_rgba(255,255,255,.05)]"><Mic className="size-7"/></button> : <button onClick={pause} aria-label="일시 정지" className="grid size-[84px] place-items-center rounded-full bg-white text-black shadow-[0_0_0_10px_rgba(255,255,255,.05)]"><Pause className="size-7" fill="currentColor"/></button>}
+            <button onClick={saveAnswer} disabled={!transcript.trim()} className="grid size-14 justify-self-end place-items-center rounded-full bg-white/[.09] text-white disabled:opacity-20" aria-label="답변 저장하고 다음"><Square className="size-4" fill="currentColor"/></button>
+          </div>
+          <p className="mt-5 text-xs text-white/22">말을 멈춘 뒤 오른쪽 버튼을 누르면 다음 질문으로 넘어가</p>
+        </div>
+      </section>}
+
+      {complete && <section className="flex flex-1 flex-col items-center justify-center pb-10 text-center">
+        <div className="grid size-16 place-items-center rounded-full bg-[#72dc94]/12 text-[#72dc94]"><Check className="size-6"/></div>
+        <img src="/bear-guide.png" alt="기록을 마친 몽글" className="mt-6 h-36 w-36 object-contain"/>
+        <p className="mt-5 text-[11px] font-bold uppercase tracking-[.2em] text-[#9b8cff]">기록 완료</p>
+        <h1 className="mt-3 text-2xl font-bold leading-9 tracking-[-.04em]">네 생각의 결을<br/>한 장에 담았어.</h1>
+        <p className="mt-3 text-sm leading-6 text-white/35">결론만 줄이지 않고 장면, 감정, 선택과 고민을 나누어 보존했어.</p>
+        <div className="mt-9 grid w-full grid-cols-2 gap-2"><button onClick={download} className="flex h-14 items-center justify-center gap-2 rounded-2xl bg-white text-sm font-bold text-black"><Download className="size-4"/>Markdown</button><button onClick={share} className="flex h-14 items-center justify-center gap-2 rounded-2xl border border-white/10 bg-white/[.04] text-sm font-bold"><Share2 className="size-4"/>공유하기</button></div>
+        <button onClick={reset} className="mt-7 text-sm text-white/35">새 이야기 시작</button>
+      </section>}
     </div>
-    {!showCard && <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border/70 bg-background/92 p-3 pb-[max(.75rem,env(safe-area-inset-bottom))] backdrop-blur-xl"><div className="mx-auto flex max-w-3xl items-end gap-2"><button aria-label="음성 입력" className="mb-1 grid size-10 shrink-0 place-items-center rounded-full bg-secondary" onClick={() => alert('지금은 삼성 키보드의 마이크 버튼을 이용해 주세요.')}><Mic className="size-4" /></button><Textarea value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} placeholder="떠오르는 대로 말해 주세요…" className="max-h-32 min-h-11 resize-none rounded-2xl bg-card px-4 py-3 text-[15px] shadow-sm" aria-label="답변 입력"/><Button aria-label="보내기" size="icon" className="mb-1 size-10 shrink-0 rounded-full" onClick={send} disabled={!draft.trim()}><ArrowUp /></Button></div></div>}
   </main>;
 }

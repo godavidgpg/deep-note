@@ -16,7 +16,7 @@ export const metadata: Metadata = {
   title: 'Deep Note — 대화로 만드는 Second Brain',
   description: '장면, 감정, 판단과 고민을 대화로 꺼내 Obsidian 기록으로 남기는 개인 경험 채굴 앱',
   manifest: '/manifest.webmanifest',
-  themeColor: '#f7f4eb',
+  themeColor: '#070707',
 };
 
 export default function RootLayout({
