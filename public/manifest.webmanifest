@@ -1,0 +1,11 @@
+{
+  "name": "Deep Note — 대화형 Second Brain",
+  "short_name": "Deep Note",
+  "description": "대화를 통해 경험과 고민을 다각도로 기록합니다.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f7f4eb",
+  "theme_color": "#4f5fb8",
+  "lang": "ko",
+  "orientation": "portrait"
+}
