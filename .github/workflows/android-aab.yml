@@ -41,7 +41,9 @@ jobs:
           java-version: 21
           cache: gradle
       - uses: android-actions/setup-android@v3
-      - run: npm ci
+      # The lock contains platform-specific optional packages generated on Windows;
+      # npm install resolves the matching Linux native packages on the runner.
+      - run: npm install --no-audit --no-fund
       - run: npm run build:mobile
       - run: npx cap sync android
       - name: Decode Play upload key
