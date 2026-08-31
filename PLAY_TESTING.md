@@ -9,6 +9,14 @@
 - GitHub Actions의 테스트 AAB 자동 빌드
 - Play 업로드 키가 연결되면 서명된 Release AAB를 만드는 수동 빌드
 
+## Play Console 없이 비공개 배포
+
+- GitHub Actions가 설치 가능한 Debug APK를 함께 만든다.
+- APK를 접근 제한된 Drive 폴더나 private GitHub 저장소를 통해 전달한다.
+- 설치자는 Android에서 해당 다운로드 앱의 `이 출처의 앱 설치 허용`을 최초 1회 켠다.
+- Play 자동 업데이트는 없으므로 새 APK를 같은 애플리케이션 ID로 다시 설치해 업데이트한다.
+- 외부 공개 배포 전에는 개인 업로드 키로 서명한 Release APK로 전환한다.
+
 ## 비용 원칙
 
 - 앱에는 개발자 공용 OpenAI·Claude API 키를 포함하지 않는다.
