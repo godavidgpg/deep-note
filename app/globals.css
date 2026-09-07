@@ -1,8 +1,8 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
-@theme inline { --font-sans: var(--font-geist-sans); }
-@layer base { * { box-sizing: border-box; } html { font-family: var(--font-geist-sans), sans-serif; background: #070707; color-scheme: dark; } body { margin: 0; background: #070707; overscroll-behavior-y: none; } button, textarea { font: inherit; -webkit-tap-highlight-color: transparent; } }
+@theme inline { --font-sans: var(--font-mobile-sans); }
+@layer base { :root { --font-mobile-sans: -apple-system, BlinkMacSystemFont, "Pretendard", "Noto Sans KR", "Segoe UI", sans-serif; } * { box-sizing: border-box; } html { font-family: var(--font-mobile-sans); background: #070707; color-scheme: dark; word-break: keep-all; } body { margin: 0; background: #070707; overscroll-behavior-y: none; } button, textarea { font: inherit; -webkit-tap-highlight-color: transparent; } }
 .scrollbar-none::-webkit-scrollbar { display: none; }
 .wave-bar { transition: height .18s ease, background-color .18s ease; }
 .animate-pulse.wave-bar { animation: wave .65s ease-in-out infinite alternate; }
