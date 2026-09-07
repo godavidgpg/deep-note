@@ -1,150 +1,1188 @@
+/* oxlint-disable next/no-img-element -- Shared static assets also run in the Capacitor bundle without an image server. */
 'use client';
-
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
-import { SpeechRecognition } from '@capacitor-community/speech-recognition';
-import { Check, Download, Keyboard, LoaderCircle, Mic, Pause, Settings, Share2, ArrowRight, BriefcaseBusiness, Lightbulb, FolderOpen, Sparkles } from 'lucide-react';
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+} from '@/components/ui/dialog';
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  Check,
+  ChevronDown,
+  Download,
+  FolderOpen,
+  Lightbulb,
+  LoaderCircle,
+  Mic,
+  Pause,
+  Plus,
+  Settings,
+  Share2,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
+import {
+  flows,
+  newNote,
+  noteTitle,
+  readNotes,
+  STORAGE_KEY,
+  toMarkdown,
+  topics,
+  verifiedSynthesis,
+  type Kind,
+  type Note,
+  type Question,
+} from '@/lib/notebook';
+import { useDictation } from '@/lib/use-dictation';
 
-type Kind = 'experience' | 'idea' | 'project' | 'career';
-type Question = { lens: string; text: string };
-type WebResult = { 0:{ transcript:string }; isFinal?:boolean };
-type WebRecognition = { lang:string; continuous:boolean; interimResults:boolean; start():void; stop():void; onresult:((e:{results:ArrayLike<WebResult>;resultIndex?:number})=>void)|null; onend:(()=>void)|null; onerror:((e:{error?:string})=>void)|null };
-
-const flows: Record<Kind, Question[]> = {
-  project:[{lens:'시작한 이유',text:'어떤 프로젝트였어? 만들기 전, 누가 어떤 불편을 겪고 있었는지 들려줘.'},{lens:'내 역할',text:'그 문제를 확인하기 위해 네가 직접 한 일은 뭐였어?'},{lens:'선택의 근거',text:'다른 방법도 있었을 텐데, 지금 방법을 고른 기준은 뭐였어?'},{lens:'변화의 증거',text:'네가 한 일 때문에 달라진 반응이나 남은 결과물이 있어?'},{lens:'다음에 쓸 배움',text:'다시 시작한다면 어떤 판단을 바꾸고 싶어?'}],
-  idea:[{lens:'시작한 이유',text:'그 아이디어가 떠오르게 한 불편을 실제 장면으로 들려줘.'},{lens:'문제의 근거',text:'다른 사람도 그 불편을 겪는다는 걸 어떻게 확인했어?'},{lens:'선택의 근거',text:'기존 방법 대신 네 아이디어가 필요한 이유는 뭐야?'},{lens:'검증할 증거',text:'이 아이디어를 작게 시험한다면 어떤 반응을 먼저 확인하고 싶어?'},{lens:'남은 고민',text:'아직 확인하지 못한 가정 중 가장 마음에 걸리는 건 뭐야?'}],
-  experience:[{lens:'시작한 이유',text:'활동이나 일에서 직접 해결하려고 했던 문제 하나를 들려줘.'},{lens:'내 역할',text:'그 상황에서 네가 책임지고 맡은 부분은 어디까지였어?'},{lens:'선택의 근거',text:'여러 방법 중 그 행동을 선택하게 된 이유가 뭐였어?'},{lens:'변화의 증거',text:'행동하기 전과 후에 무엇이 달라졌어? 작은 반응도 괜찮아.'},{lens:'다음에 쓸 배움',text:'비슷한 일이 다시 생기면 유지하거나 바꾸고 싶은 판단은 뭐야?'}],
-  career:[{lens:'경험의 장면',text:'최근 활동 중 네가 유독 신경 써서 해낸 일 하나를 들려줘.'},{lens:'내 역할',text:'그 일에서 다른 사람보다 네가 먼저 챙겼던 부분은 뭐야?'},{lens:'선택의 근거',text:'그 부분을 그냥 넘기지 못했던 네 기준은 뭐였어?'},{lens:'변화의 증거',text:'그 기준이 도움이 됐다는 걸 보여주는 반응이나 결과가 있어?'},{lens:'다음에 쓸 배움',text:'그 방식을 다음 일에서도 쓰려면 무엇을 더 연습하고 싶어?'}],
-};
-const topics=[['개인·팀 프로젝트','project'],['기획·아이디어','idea'],['활동·문제 해결 경험','experience'],['내 강점 찾기','career']] as const;
-const MAX=5;
-const descriptions:Record<Kind,string>={project:'만든 결과 뒤에 숨은 판단과 기여',idea:'불편을 발견하고 가설을 세운 이유',experience:'작은 활동 속에서 내가 바꾼 것',career:'반복되는 선택에서 찾는 나의 기준'};
-const icons={project:FolderOpen,idea:Lightbulb,experience:BriefcaseBusiness,career:Sparkles};
-const lenses=['시작한 이유','내 역할','선택의 근거','변화의 증거','다음에 쓸 배움'];
-const prompts=[
-'완벽한 설명은 필요 없어. 누가 어떤 상황에서 불편했는지부터 들려줘.',
-'팀 전체가 한 일과 네가 직접 한 일을 구분해보면 좋아.',
-'고르지 않은 대안이나 포기한 조건을 떠올려봐.',
-'숫자가 없어도 괜찮아. 이전과 달라진 반응이나 남은 결과물을 말해줘.',
-'잘된 점만 고르지 않아도 돼. 아직 답을 못 찾은 고민도 기록이야.'
-];
-const PUBLIC_API_ORIGIN='https://deep-note-second-brain.vudrkd116.chatgpt.site';
-const join=(a:string,b:string)=>[a.trim(),b.trim()].filter(Boolean).join(a.trim()?' ':'');
-const clock=(s:number)=>`${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
-
-export default function Home(){
-  const [role,setRole]=useState(''),[recordTitle,setRecordTitle]=useState(''),[notice,setNotice]=useState(''),[exitOpen,setExitOpen]=useState(false);
-  const pendingKind=useRef<Kind|null>(null),runId=useRef(0);
-  const [kind,setKind]=useState<Kind|null>(null),[step,setStep]=useState(0),[questions,setQuestions]=useState<Question[]>([]),[answers,setAnswers]=useState<string[]>([]);
-  const [text,setText]=useState(''),[listening,setListening]=useState(false),[typed,setTyped]=useState(false),[seconds,setSeconds]=useState(0),[done,setDone]=useState(false),[thinking,setThinking]=useState(false);
-  const [settings,setSettings]=useState(false),[consented,setConsented]=useState(false),[consentOpen,setConsentOpen]=useState(false),[aiState,setAiState]=useState<'idle'|'ready'|'fallback'>('idle');
-  const wants=useRef(false), webRec=useRef<WebRecognition|null>(null), sessionBase=useRef(''), partial=useRef(''), textRef=useRef(''), restartTimer=useRef<number|null>(null), transcriptBox=useRef<HTMLDivElement|null>(null);
-  const current=questions[step]??(kind?flows[kind][step]:null);
-
-  useEffect(()=>{const id=window.setTimeout(()=>{setConsented(localStorage.getItem('deep-note-gemini-consent')==='accepted');setAiState('idle')},0);return()=>window.clearTimeout(id)},[]);
-  useEffect(()=>{if(!listening)return;const id=window.setInterval(()=>setSeconds(v=>v+1),1000);return()=>window.clearInterval(id)},[listening]);
-  useEffect(()=>{if(transcriptBox.current)transcriptBox.current.scrollTop=transcriptBox.current.scrollHeight},[text]);
-  useEffect(()=>{textRef.current=text},[text]);
-  useEffect(()=>()=>{wants.current=false;if(restartTimer.current)window.clearTimeout(restartTimer.current);void SpeechRecognition.removeAllListeners().catch(()=>undefined)},[]);
-
-  const markdown=useMemo(()=>{
-    if(!kind)return '';
-    const body=answers.map((answer,i)=>`## ${questions[i]?.lens??lenses[i]}\n\n**되짚은 질문**: ${questions[i]?.text??''}\n\n${answer}`).join('\n\n');
-    return `---\ntype: ${kind}\ncreated: ${new Date().toISOString()}\nstatus: inbox\ntags: [경험정리, 면접준비]\n---\n\n# ${recordTitle.trim()||'나의 경험 기록'}\n\n관심 직무: ${role.trim()||'아직 탐색 중'}\n\n> 본인이 말한 내용을 보존한 기록입니다. 성과나 역량을 AI가 추정하지 않았습니다.\n\n${body}\n\n## 면접 전에 더 확인할 것\n\n- [ ] 팀의 성과와 내 기여를 구분했는가?\n- [ ] 문제를 실제로 확인한 근거가 있는가?\n- [ ] 선택한 방법과 다른 대안을 비교할 수 있는가?\n- [ ] 결과를 뒷받침할 수치·반응·산출물이 있는가?\n- [ ] 다시 한다면 바꿀 판단을 설명할 수 있는가?\n`;
-  },[answers,questions,kind,role,recordTitle]);
-  const stop=()=>{wants.current=false;if(restartTimer.current)window.clearTimeout(restartTimer.current);restartTimer.current=null;if(Capacitor.isNativePlatform())void SpeechRecognition.stop().catch(()=>undefined);else webRec.current?.stop();setListening(false)};
-  const begin=(k:Kind)=>{if(!consented){pendingKind.current=k;setConsentOpen(true);return}startSession(k)};
-  const startSession=(k:Kind)=>{runId.current++;stop();setNotice('');setRecordTitle('');textRef.current='';setKind(k);setStep(0);setQuestions([flows[k][0]]);setAnswers([]);setText('');setDone(false);setThinking(false);setSeconds(0)};
-  const reset=()=>{runId.current++;stop();setExitOpen(false);setKind(null);setStep(0);setQuestions([]);setAnswers([]);setText('');setDone(false);setTyped(false);setThinking(false);setSeconds(0)};
-
-  async function nativeSession(base=text){sessionBase.current=base.trim();partial.current='';await SpeechRecognition.start({language:'ko-KR',maxResults:1,partialResults:true,popup:false});setListening(true)}
-  function startWebSession(C:new()=>WebRecognition){
-    if(!wants.current)return;
-    const recognition=new C();
-    const base=sessionBase.current.trim();
-    recognition.lang='ko-KR';recognition.continuous=true;recognition.interimResults=true;
-    recognition.onresult=e=>{
-      let committed='',interim='';
-      for(let i=0;i<e.results.length;i++){
-        const phrase=e.results[i][0]?.transcript?.trim();if(!phrase)continue;
-        if(e.results[i].isFinal)committed=join(committed,phrase);else interim=join(interim,phrase);
+const ORIGIN = 'https://deep-note-second-brain.vudrkd116.chatgpt.site';
+const date = (v: string) =>
+  new Date(v).toLocaleDateString('ko-KR', { month: 'short', day: 'numeric' });
+export default function Home() {
+  const [notes, setNotes] = useState<Note[]>([]),
+    [activeId, setActiveId] = useState<string | null>(null),
+    [ready, setReady] = useState(false),
+    [storageError, setStorageError] = useState(''),
+    [saved, setSaved] = useState(false);
+  const [view, setView] = useState<'home' | 'interview' | 'result'>('home'),
+    [role, setRole] = useState(''),
+    [notice, setNotice] = useState(''),
+    [busy, setBusy] = useState(false),
+    [fallback, setFallback] = useState(false),
+    [help, setHelp] = useState(false),
+    [reframe, setReframe] = useState(false),
+    [reframeText, setReframeText] = useState('');
+  const [settings, setSettings] = useState(false),
+    [consent, setConsent] = useState(false),
+    [consentOpen, setConsentOpen] = useState(false),
+    [deleteId, setDeleteId] = useState<string | null>(null),
+    [editIndex, setEditIndex] = useState<number | null>(null),
+    [editText, setEditText] = useState(''),
+    [tagText, setTagText] = useState(''),
+    [newTranscript, setNewTranscript] = useState(false),
+    [sample, setSample] = useState(false),
+    [dark, setDark] = useState(false);
+  const pending = useRef<Kind>('project'),
+    run = useRef(0),
+    transcript = useRef<HTMLTextAreaElement | null>(null),
+    follow = useRef(true),
+    notesRef = useRef(notes),
+    loaded = useRef(false),
+    abort = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
+    notesRef.current = notes;
+  }, [notes]);
+  const note = notes.find((n) => n.id === activeId),
+    step = note?.answers.length ?? 0,
+    current = note?.questions[step];
+  function updateNote(patch: Partial<Note>) {
+    if (!activeId) return;
+    setSaved(false);
+    setNotes((v) =>
+      v.map((n) =>
+        n.id === activeId
+          ? { ...n, ...patch, updated: new Date().toISOString() }
+          : n,
+      ),
+    );
+  }
+  const voice = useDictation(
+    note?.text ?? '',
+    (v) => updateNote({ text: v }),
+    (v) => setNotice(v),
+  );
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        setNotes(readNotes(localStorage.getItem(STORAGE_KEY)));
+        setConsent(
+          localStorage.getItem('deep-note-gemini-consent-v2') === 'accepted',
+        );
+        setDark(localStorage.getItem('deep-note-theme') === 'dark');
+        loaded.current = true;
+      } catch {
+        setStorageError(
+          '기기 저장소를 읽지 못했어요. 기존 데이터는 덮어쓰지 않습니다. 기록을 파일로 받아주세요.',
+        );
       }
-      if(committed)sessionBase.current=join(base,committed);
-      const next=join(sessionBase.current||base,interim);textRef.current=next;setText(next);
+      setReady(true);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+  useEffect(() => {
+    if (!ready) return;
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    try {
+      localStorage.setItem('deep-note-theme', dark ? 'dark' : 'light');
+    } catch {}
+  }, [dark, ready]);
+  useEffect(() => {
+    const changed = (e: StorageEvent) => {
+      if (e.key !== STORAGE_KEY) return;
+      loaded.current = false;
+      setSaved(false);
+      setStorageError(
+        '다른 탭에서 기록이 바뀌었어요. 충돌을 막기 위해 이 탭의 자동 저장을 멈췄어요. 현재 원문을 파일로 받은 뒤 새로고침해주세요.',
+      );
     };
-    recognition.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){wants.current=false;setListening(false);setTyped(true)}};
-    recognition.onend=()=>{
-      setListening(false);sessionBase.current=textRef.current.trim();
-      if(wants.current)restartTimer.current=window.setTimeout(()=>startWebSession(C),350);
+    window.addEventListener('storage', changed);
+    return () => window.removeEventListener('storage', changed);
+  }, []);
+  useEffect(() => {
+    if (!ready || !loaded.current) return;
+    const id = setTimeout(() => {
+      if (!loaded.current) return;
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(notes));
+        setSaved(true);
+        setStorageError('');
+      } catch {
+        setSaved(false);
+        setStorageError(
+          '저장 공간이 부족하거나 저장이 차단됐어요. 창을 닫기 전에 파일로 받아주세요.',
+        );
+      }
+    }, 350);
+    return () => clearTimeout(id);
+  }, [notes, ready]);
+  useEffect(() => {
+    const flush = () => {
+      if (!loaded.current) return;
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(notesRef.current));
+      } catch {}
     };
-    webRec.current=recognition;
-    try{recognition.start();setListening(true)}catch{restartTimer.current=window.setTimeout(()=>startWebSession(C),500)}
+    const hidden = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', hidden);
+    return () => {
+      flush();
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', hidden);
+    };
+  }, []);
+  useEffect(() => {
+    const el = transcript.current;
+    if (!el) return;
+    const frame = requestAnimationFrame(() => {
+      if (follow.current) {
+        el.scrollTop = el.scrollHeight;
+        setNewTranscript(false);
+      } else if (voice.status !== 'idle') setNewTranscript(true);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [note?.text, voice.status]);
+  useEffect(
+    () => () => {
+      abort.current?.abort();
+    },
+    [],
+  );
+  function home() {
+    voice.stop();
+    abort.current?.abort();
+    run.current++;
+    setBusy(false);
+    setView('home');
+    setActiveId(null);
+    setNotice('');
   }
-  async function listen(){
-    wants.current=true;
-    if(Capacitor.isNativePlatform()){
-      if(!(await SpeechRecognition.available()).available){setTyped(true);wants.current=false;return}
-      let p=await SpeechRecognition.checkPermissions();if(p.speechRecognition!=='granted')p=await SpeechRecognition.requestPermissions();if(p.speechRecognition!=='granted'){setTyped(true);wants.current=false;return}
-      await SpeechRecognition.removeAllListeners();
-      await SpeechRecognition.addListener('partialResults',({matches})=>{partial.current=matches[0]??'';setText(join(sessionBase.current,partial.current))});
-      await SpeechRecognition.addListener('listeningState',({status})=>{const on=status==='started';setListening(on);if(!on&&wants.current){const committed=join(sessionBase.current,partial.current);setText(committed);window.setTimeout(()=>{if(wants.current)void nativeSession(committed)},300)}});
-      await nativeSession();setSeconds(0);return;
+  function open(n: Note) {
+    voice.stop();
+    abort.current?.abort();
+    run.current++;
+    setBusy(false);
+    setActiveId(n.id);
+    setView(n.complete ? 'result' : 'interview');
+    setNotice('');
+    setFallback(false);
+    setHelp(false);
+    follow.current = true;
+  }
+  function begin(k: Kind) {
+    pending.current = k;
+    if (!consent) {
+      setConsentOpen(true);
+      return;
     }
-    const w=window as unknown as {SpeechRecognition?:new()=>WebRecognition;webkitSpeechRecognition?:new()=>WebRecognition};const C=w.SpeechRecognition??w.webkitSpeechRecognition;if(!C){setTyped(true);wants.current=false;return}
-    sessionBase.current=text.trim();textRef.current=text.trim();startWebSession(C);setSeconds(0)
+    create(k);
   }
-
-  async function nextQuestion(nextAnswers:string[],fallback:Question){
-    if(!kind)return fallback;
-    try{
-      const url=`${Capacitor.isNativePlatform()?PUBLIC_API_ORIGIN:''}/api/interview`;
-      const response=await fetch(url,{method:'POST',signal:AbortSignal.timeout(20000),headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,answers:nextAnswers,questions:questions.map(q=>q.text),role})});
-      if(!response.ok)throw Error(String(response.status));const data=await response.json() as {question?:string};
-      if(!data.question)throw Error();setAiState('ready');return{lens:'더 깊이',text:data.question}
-    }catch{setAiState('fallback');return fallback}
+  function create(k: Kind) {
+    const n = newNote(k, role.trim());
+    setNotes((v) => [n, ...v]);
+    open(n);
   }
-  async function save(){const requestRun=runId.current;const a=textRef.current.trim()||text.trim();if(!a||!kind||thinking)return;stop();const next=[...answers,a];setAnswers(next);textRef.current='';setText('');setSeconds(0);if(step>=MAX-1){setDone(true);return}setThinking(true);const q=await nextQuestion(next,flows[kind][Math.min(step+1,flows[kind].length-1)]);if(requestRun!==runId.current)return;setQuestions(v=>[...v,q]);setStep(v=>v+1);setThinking(false)}
-  const finish=()=>{if(text.trim())setAnswers(v=>[...v,text.trim()]);runId.current++;stop();if(answers.length||text.trim())setDone(true)};
-  const acceptConsent=()=>{localStorage.setItem('deep-note-gemini-consent','accepted');setConsented(true);setConsentOpen(false);if(pendingKind.current)startSession(pendingKind.current)};
-  const download=()=>{const b=new Blob([markdown],{type:'text/markdown;charset=utf-8'}),u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=`Mongle-${new Date().toISOString().slice(0,10)}.md`;a.click();URL.revokeObjectURL(u)};
-  const share=async()=>{try{if(navigator.share)await navigator.share({title:recordTitle||'나의 경험 기록',text:markdown});else{await navigator.clipboard.writeText(markdown);setNotice('기록을 복사했어요.')}}catch{setNotice('공유가 취소됐어요. 파일로도 받을 수 있어요.')}};
-
-
-  return <main className="dn-app">
-    <div className="dn-shell">
-      <header className="dn-header"><button onClick={()=>kind?setExitOpen(true):reset()} className="dn-brand">Deep Note<span>나를 설명하는 기록</span></button><button onClick={()=>setSettings(true)} aria-label="개인정보 및 이용 안내" className="dn-icon"><Settings size={20}/></button></header>
-      {!kind&&<section className="screen-enter dn-home">
-        <div className="dn-intro"><img src="/bear-guide.png" alt="기록을 돕는 곰 몽글" className="bear-float"/><span className="dn-eyebrow">경험은 있는데, 설명이 어려울 때</span><h1>그때의 선택에<br/>너다운 이유가 있어.</h1><p>몽글과 질문 다섯 번.<br/>흩어진 경험을 면접에서 꺼낼 이야기로.</p></div>
-        <label className="dn-field">어떤 일을 준비하고 있어?<span>선택</span><input value={role} maxLength={100} onChange={e=>setRole(e.target.value)} placeholder="예: 서비스 기획 · 게임 기획 · 개발"/></label>
-        <h2 className="dn-section-label">오늘 꺼내볼 이야기</h2>
-        <div className="dn-topics">{topics.map(([label,k])=>{const Icon=icons[k];return <button key={k} onClick={()=>begin(k)} className="dn-topic"><Icon size={21}/><span><strong>{label}</strong><small>{descriptions[k]}</small></span><ArrowRight size={18}/></button>})}</div>
-        <p className="dn-footnote">말하거나 적어도 좋아요 · 결과는 Markdown 파일로</p>
-      </section>}
-      {kind&&!done&&<section className="dn-interview screen-enter">
-        <div className="dn-progress" aria-label={`질문 ${step+1}, 전체 5개`}>{lenses.map((l,i)=><span key={l} className={i<=step?'filled':''}/>)}</div>
-        <div className="dn-question" key={step}><div className="dn-guide"><img src="/bear-guide.png" alt="" className={listening?'bear-breathe is-listening':'bear-breathe'}/><span>{step+1} / 5 · {current?.lens}</span></div><h1>{thinking?'네 이야기에서 다음 실마리를 찾고 있어.':current?.text}</h1><p>{prompts[step]}</p></div>
-        {aiState==='fallback'&&<p className="dn-status" role="status">AI 연결이 어려워 준비된 질문으로 이어가요. 답변은 그대로 남아요.</p>}
-        <div className="dn-answer">
-          <div className="dn-answer-label"><span>{listening?'듣고 있어요':'내 이야기'}</span><span>{listening?clock(seconds):'나중에 다듬어도 괜찮아'}</span></div>
-          {typed?<textarea aria-label="내 답변" value={text} onChange={e=>{textRef.current=e.target.value;setText(e.target.value)}} placeholder="그때 무슨 일이 있었는지 편하게 적어줘."/>:<div ref={transcriptBox} className="dn-transcript" tabIndex={0} aria-label="받아쓴 내 답변">{text||<span className="dn-placeholder">아래 마이크를 누르고 편하게 말해줘.<br/>완성된 문장이 아니어도 괜찮아.</span>}</div>}
-          <div className="dn-record-controls"><button className="dn-secondary" onClick={()=>{stop();setTyped(v=>!v)}} disabled={thinking}><Keyboard size={18}/>{typed?'음성으로 답하기':'직접 쓰기'}</button><button className={`dn-mic ${listening?'recording':''}`} disabled={thinking} onClick={()=>listening?stop():void listen().catch(()=>{stop();setTyped(true);setNotice('마이크를 사용할 수 없어 글로 이어갈 수 있어요.')})}>{listening?<Pause size={21}/>:<Mic size={21}/>}<span>{listening?'잠시 멈추기':'말하기'}</span></button></div>
-        </div>
-        {notice&&<p role="status" className="dn-status">{notice}</p>}
-        <button onClick={save} disabled={!text.trim()||thinking} className="dn-primary">{thinking?<LoaderCircle size={20} className="animate-spin"/>:step===4?<Check size={20}/>:<ArrowRight size={20}/>}<span>{thinking?'다음 질문을 만드는 중':step===4?'내 경험 기록 완성':'답변 남기고 다음'}</span></button>
-        {answers.length>0&&<button onClick={finish} disabled={thinking} className="dn-text-button">여기까지 정리하기</button>}
-        <p className="dn-footnote">이 창을 닫기 전 기록을 파일로 받아주세요.</p>
-      </section>}
-      {done&&<section className="dn-result screen-enter"><span className="dn-eyebrow"><Check size={17}/> 경험 기록 완성</span><h1>네 선택의 이유가<br/>이야기가 됐어.</h1><p>말한 내용을 읽고 다듬어봐.<br/>아직 확인하지 못한 건 빈칸으로 남겨도 좋아.</p>
-        <label className="dn-field">이 경험에 이름 붙이기<input value={recordTitle} onChange={e=>setRecordTitle(e.target.value)} maxLength={120} placeholder="예: 첫 사용자 인터뷰로 기획을 바꾼 경험"/></label>
-        <div className="dn-review">{answers.map((a,i)=><details key={i} open={i===0}><summary><span>0{i+1}</span>{questions[i]?.lens??lenses[i]}</summary><p>{questions[i]?.text}</p><textarea aria-label={`답변 ${i+1} 수정`} value={a} onChange={e=>setAnswers(v=>v.map((x,j)=>j===i?e.target.value:x))}/></details>)}</div>
-        <div className="dn-checklist"><h2>면접 전에 한 번 더</h2><p>내 기여와 팀의 성과가 구분되어 있나요? 선택한 이유와 결과를 보여줄 자료도 함께 챙겨두세요.</p><small>이 기록은 답변 원문입니다. AI가 성과를 만들어 채우지 않아요.</small></div>
-        <div className="dn-export"><strong>Obsidian · Notion으로 그대로</strong><p>질문, 답변, 면접 준비 체크리스트를<br/>하나의 Markdown 파일에 담아요.</p><button onClick={download} className="dn-primary"><Download size={20}/>경험 기록 받기 (.md)</button><button onClick={share} className="dn-secondary"><Share2 size={18}/>공유 또는 복사</button><details><summary>파일을 어디에 넣나요?</summary><p>Obsidian: 보관함 폴더에 .md 파일을 넣으세요.<br/>Notion: 가져오기 → 텍스트와 Markdown에서 파일을 선택하세요.</p></details></div>
-        {notice&&<p role="status">{notice}</p>}<button onClick={reset} className="dn-text-button">다른 경험 꺼내보기</button>
-      </section>}
-    </div>
-    <Dialog open={settings} onOpenChange={setSettings}><DialogContent className="dn-dialog"><DialogTitle>내 이야기는 어떻게 쓰이나요?</DialogTitle><DialogDescription>맞춤 질문을 위해 답변을 Gemini로 전송합니다. 앱 서버에 답변 원문을 저장하지 않으며, 이 창을 닫으면 내려받지 않은 기록은 사라져요.</DialogDescription><p>무료 API 정책상 Google 제품 개선에 사용될 수 있으니 민감한 개인정보와 회사 기밀은 빼주세요. 음성 인식은 기기·브라우저 제공 서비스로 처리될 수 있어요.</p><p>공용 AI 한도가 소진되면 준비된 질문으로 계속 기록할 수 있어요.</p><button className="dn-primary" onClick={()=>setSettings(false)}>확인했어요</button></DialogContent></Dialog>
-    <Dialog open={consentOpen} onOpenChange={setConsentOpen}><DialogContent className="dn-dialog"><DialogTitle>몽글이 답변을 읽어도 될까요?</DialogTitle><DialogDescription>네 답변에 맞는 다음 질문을 만들기 위해 Google Gemini로 내용을 보내요. 무료 API 입력은 Google 제품 개선에 사용될 수 있어요.</DialogDescription><p>앱 서버에는 답변 원문을 저장하지 않습니다. 민감한 정보는 빼고 이야기해주세요.</p><button onClick={acceptConsent} className="dn-primary">동의하고 이야기 시작</button><button onClick={()=>setConsentOpen(false)} className="dn-secondary">돌아가기</button></DialogContent></Dialog>
-    <Dialog open={exitOpen} onOpenChange={setExitOpen}><DialogContent className="dn-dialog"><DialogTitle>이 이야기를 마칠까요?</DialogTitle><DialogDescription>지금까지 적은 내용을 파일로 받을 수 있어요. 새로 시작하면 현재 답변이 사라집니다.</DialogDescription><button disabled={!answers.length&&!text.trim()} onClick={()=>{finish();setExitOpen(false)}} className="dn-primary">여기까지 기록으로 남기기</button><button onClick={reset} className="dn-secondary">기록을 비우고 처음으로</button></DialogContent></Dialog>
-  </main>
+  function accept() {
+    try {
+      localStorage.setItem('deep-note-gemini-consent-v2', 'accepted');
+    } catch {}
+    setConsent(true);
+    setConsentOpen(false);
+    create(pending.current);
+  }
+  async function callAI(n: Note, mode: 'question' | 'summary') {
+    const controller = new AbortController();
+    abort.current = controller;
+    const timeout = setTimeout(() => controller.abort(), 20000);
+    try {
+      const response = await fetch(
+        `${Capacitor.isNativePlatform() ? ORIGIN : ''}/api/interview`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            kind: n.kind,
+            role: n.role,
+            answers: n.answers,
+            questions: n.questions
+              .slice(0, n.answers.length)
+              .map((q) => q.text),
+            mode,
+          }),
+        },
+      );
+      if (!response.ok) throw Error();
+      const data: unknown = await response.json();
+      if (!data || typeof data !== 'object') throw Error();
+      return data as Record<string, unknown>;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+  async function finishRecord(n: Note) {
+    const id = ++run.current;
+    voice.stop();
+    setBusy(true);
+    setView('result');
+    setNotes((v) =>
+      v.map((x) =>
+        x.id === n.id
+          ? {
+              ...n,
+              complete: true,
+              text: '',
+              synthesis: undefined,
+              updated: new Date().toISOString(),
+            }
+          : x,
+      ),
+    );
+    try {
+      const result = await callAI(n, 'summary');
+      if (id !== run.current) return;
+      const synthesis = verifiedSynthesis(result.synthesis, n.answers);
+      if (!synthesis) throw Error();
+      setNotes((v) => v.map((x) => (x.id === n.id ? { ...x, synthesis } : x)));
+    } catch {
+      if (id === run.current)
+        setNotice(
+          'AI 정리를 만들지 못했어요. 답변 원문은 보존됐고 아래에서 직접 다듬을 수 있어요.',
+        );
+    } finally {
+      if (id === run.current) setBusy(false);
+    }
+  }
+  async function next() {
+    if (!note || busy || !note.text.trim() || note.text.length > 12000) return;
+    voice.stop();
+    const n = {
+      ...note,
+      answers: [...note.answers, note.text.trim()],
+      text: '',
+      synthesis: undefined,
+    };
+    setNotice('');
+    setHelp(false);
+    follow.current = true;
+    if (n.answers.length === 5) {
+      await finishRecord(n);
+      return;
+    }
+    const id = ++run.current;
+    setBusy(true);
+    let question = flows[n.kind][n.answers.length];
+    try {
+      const data = await callAI(n, 'question');
+      if (typeof data.question !== 'string') throw Error();
+      question = {
+        lens: typeof data.lens === 'string' ? data.lens : '이 선택의 맥락',
+        text: data.question,
+        hint: typeof data.hint === 'string' ? data.hint : undefined,
+      };
+      if (id === run.current) setFallback(false);
+    } catch {
+      if (id === run.current) setFallback(true);
+    }
+    if (id !== run.current) return;
+    setNotes((v) =>
+      v.map((x) =>
+        x.id === n.id
+          ? {
+              ...n,
+              questions: [...n.questions.slice(0, n.answers.length), question],
+              updated: new Date().toISOString(),
+            }
+          : x,
+      ),
+    );
+    setBusy(false);
+  }
+  async function finishEarly() {
+    if (!note || busy) return;
+    const n = note.text.trim()
+      ? { ...note, answers: [...note.answers, note.text.trim()] }
+      : note;
+    if (n.answers.length) await finishRecord(n);
+  }
+  function download(n: Note) {
+    const a = document.createElement('a'),
+      url = URL.createObjectURL(
+        new Blob([toMarkdown(n)], { type: 'text/markdown;charset=utf-8' }),
+      );
+    a.href = url;
+    a.download = `Deep-Note-${noteTitle(n)
+      .replace(/[<>:"/\\|?*]/g, '')
+      .slice(0, 45)}.md`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setNotice('파일을 내려받았어요. 다운로드 폴더를 확인해주세요.');
+  }
+  async function share() {
+    if (!note) return;
+    try {
+      if (navigator.share)
+        await navigator.share({
+          title: noteTitle(note),
+          text: toMarkdown(note),
+        });
+      else {
+        await navigator.clipboard.writeText(toMarkdown(note));
+        setNotice('기록을 복사했어요.');
+      }
+    } catch {
+      setNotice('공유하지 않았어요. 파일로도 받을 수 있어요.');
+    }
+  }
+  function applyEdit() {
+    if (!note || editIndex === null) return;
+    const i = editIndex;
+    voice.stop();
+    updateNote({
+      answers: note.answers.slice(0, i),
+      questions: note.questions.slice(0, i + 1),
+      text: editText,
+      complete: false,
+      synthesis: undefined,
+    });
+    setEditIndex(null);
+    setView('interview');
+    setNotice('바뀐 답변을 바탕으로 이 지점부터 다시 이어가요.');
+  }
+  const synthesis = note
+    ? verifiedSynthesis(note.synthesis, note.answers)
+    : undefined;
+  const related = note
+    ? notes.filter(
+        (n) =>
+          n.complete &&
+          n.id !== note.id &&
+          n.tags.some((t) => note.tags.includes(t)),
+      )
+    : [];
+  return (
+    <main className="notebook">
+      <div className="app-shell">
+        <header className="topbar">
+          <button className="brand" onClick={home}>
+            <BookOpen size={23} />
+            <span>
+              deep note<span className="brand-dot">.</span>
+            </span>
+          </button>
+          <div className="header-actions">
+            <span className="device-label">
+              <ShieldCheck size={15} /> 이 기기에 저장
+            </span>
+            <button
+              className="icon-button"
+              aria-label="저장 및 개인정보 설정"
+              onClick={() => setSettings(true)}
+            >
+              <Settings size={21} />
+            </button>
+          </div>
+        </header>
+        {storageError && (
+          <div className="notice error" role="alert">
+            <p>{storageError}</p>
+            {note && (
+              <button
+                className="text-button"
+                onClick={() =>
+                  download({
+                    ...note,
+                    answers: note.text.trim()
+                      ? [...note.answers, note.text]
+                      : note.answers,
+                  })
+                }
+              >
+                현재 원문 파일로 받기
+              </button>
+            )}
+          </div>
+        )}
+        {!ready ? (
+          <p aria-live="polite">내 기록을 불러오는 중…</p>
+        ) : view === 'home' ? (
+          <section className="home screen-enter">
+            <div className="home-heading">
+              <div>
+                <span className="eyebrow">MY EXPERIENCE NOTEBOOK</span>
+                <h1>
+                  작은 경험도,
+                  <br />
+                  나를 설명하는 이야기.
+                </h1>
+                <p>
+                  몽글과 질문 다섯 번.
+                  <br />
+                  그때의 선택과 이유를 꺼내봐요.
+                </p>
+              </div>
+              <img
+                src="/bear-guide.png"
+                alt="경험을 되짚는 친구 몽글"
+                width="112"
+                height="112"
+              />
+            </div>
+            {notes.some((n) => !n.complete) && (
+              <section className="resume-section">
+                <h2>마저 꺼내볼 이야기</h2>
+                {notes
+                  .filter((n) => !n.complete)
+                  .map((n) => (
+                    <button
+                      className="resume-card"
+                      onClick={() => open(n)}
+                      key={n.id}
+                    >
+                      <span className="resume-icon">
+                        <BookOpen size={22} />
+                      </span>
+                      <span>
+                        <strong>{noteTitle(n)}</strong>
+                        <small>
+                          {n.answers.length}개 답변 · {date(n.updated)}
+                        </small>
+                      </span>
+                      <ArrowRight size={20} />
+                    </button>
+                  ))}
+              </section>
+            )}
+            <section className="start-section">
+              <div className="section-heading">
+                <h2>오늘은 어떤 경험인가요?</h2>
+                <span>말하기 · 직접 쓰기</span>
+              </div>
+              <label className="role-field">
+                준비하는 직무 <span>선택</span>
+                <input
+                  value={role}
+                  onChange={(e) => setRole(e.target.value)}
+                  maxLength={100}
+                  placeholder="예: 서비스 기획, 게임 기획, 개발"
+                />
+              </label>
+              <div className="topic-grid">
+                {topics.map((t, i) => {
+                  const Icon = [FolderOpen, BookOpen, Lightbulb, Sparkles][i];
+                  return (
+                    <button
+                      className="topic-card"
+                      key={t.kind}
+                      onClick={() => begin(t.kind)}
+                    >
+                      <Icon size={23} />
+                      <strong>{t.title}</strong>
+                      <span>{t.description}</span>
+                      <ArrowRight className="topic-arrow" size={18} />
+                    </button>
+                  );
+                })}
+              </div>
+              <button className="text-button" onClick={() => setSample(true)}>
+                어떤 기록이 만들어지나요? <ArrowRight size={16} />
+              </button>
+            </section>
+            <section className="library">
+              <div className="section-heading">
+                <h2>
+                  나의 경험 노트{' '}
+                  <span>{notes.filter((n) => n.complete).length}</span>
+                </h2>
+                <span>이 브라우저에만 보관</span>
+              </div>
+              {!notes.some((n) => n.complete) ? (
+                <div className="empty-note">
+                  <BookOpen size={25} />
+                  <p>첫 이야기를 남기면 여기에 모여요.</p>
+                  <small>멋진 성과가 없어도 괜찮아요. 고민도 기록이에요.</small>
+                </div>
+              ) : (
+                notes
+                  .filter((n) => n.complete)
+                  .map((n) => (
+                    <article className="library-card" key={n.id}>
+                      <button onClick={() => open(n)}>
+                        <span className="note-meta">
+                          {date(n.created)} ·{' '}
+                          {topics.find((t) => t.kind === n.kind)?.title}
+                        </span>
+                        <h3>{noteTitle(n)}</h3>
+                        <p>
+                          {n.synthesis ? 'AI 정리 초안과 원문' : '답변 원문'} ·{' '}
+                          {n.answers.length}개 답변
+                        </p>
+                        <div className="chips">
+                          {n.tags.map((t) => (
+                            <span key={t}>#{t}</span>
+                          ))}
+                        </div>
+                      </button>
+                      <button
+                        className="icon-button"
+                        aria-label={`${noteTitle(n)} 삭제`}
+                        onClick={() => setDeleteId(n.id)}
+                      >
+                        <Trash2 size={18} />
+                      </button>
+                    </article>
+                  ))
+              )}
+            </section>
+            <footer>내 경험은 기기에, 꺼낸 이야기는 나의 자산으로.</footer>
+          </section>
+        ) : note && view === 'interview' ? (
+          <section className="interview screen-enter">
+            <div className="session-top">
+              <button className="text-button" onClick={home}>
+                <ArrowLeft size={17} /> 저장하고 나가기
+              </button>
+              <span aria-live="polite">
+                {saved ? '기기에 저장됨' : '저장 중…'}
+              </span>
+            </div>
+            <div className="progress-row">
+              <span>
+                QUESTION <b>{String(step + 1).padStart(2, '0')}</b> / 05
+              </span>
+              <div
+                className="progress-track"
+                aria-label={`전체 5개 중 ${step + 1}번째 질문`}
+              >
+                {Array.from({ length: 5 }, (_, i) => (
+                  <i className={i <= step ? 'filled' : ''} key={i} />
+                ))}
+              </div>
+            </div>
+            <div className="question-block" key={step}>
+              <div className="guide-line">
+                <img src="/bear-guide.png" alt="" width="46" height="46" />
+                <span>몽글 · {current?.lens}</span>
+              </div>
+              <h1>{current?.text}</h1>
+              <div className="question-tools">
+                <button
+                  className="text-button"
+                  onClick={() => setHelp((v) => !v)}
+                  disabled={busy}
+                >
+                  생각이 잘 안 나요
+                </button>
+                <button
+                  className="text-button"
+                  onClick={() => {
+                    voice.stop();
+                    setReframeText('');
+                    setReframe(true);
+                  }}
+                  disabled={busy}
+                >
+                  내 경험과 다른 질문이에요
+                </button>
+              </div>
+              {help && (
+                <div className="hint">
+                  <Lightbulb size={18} />
+                  <p>
+                    {current?.hint ||
+                      '정확한 이유를 몰라도 괜찮아. 그때 보고 들은 장면이나, 기억나는 행동 하나부터 말해줘.'}
+                  </p>
+                </div>
+              )}
+            </div>
+            {fallback && (
+              <p className="notice" aria-live="polite">
+                지금은 준비된 질문으로 이어가요. 네 답변은 그대로 기록돼요.
+              </p>
+            )}
+            <div
+              className={`answer-sheet ${voice.status !== 'idle' ? 'is-listening' : ''}`}
+            >
+              <div className="answer-top">
+                <label htmlFor="answer">나의 이야기</label>
+                <span aria-live="polite">
+                  {voice.status === 'listening'
+                    ? `● 듣고 있어요 · ${Math.floor(voice.seconds / 60)}:${String(voice.seconds % 60).padStart(2, '0')}`
+                    : voice.status === 'reconnecting'
+                      ? '마이크 다시 연결 중…'
+                      : '말한 뒤 직접 고쳐도 좋아요'}
+                </span>
+              </div>
+              <textarea
+                id="answer"
+                ref={transcript}
+                value={note.text}
+                disabled={busy}
+                onChange={(e) => {
+                  voice.stop();
+                  updateNote({ text: e.target.value });
+                }}
+                onScroll={(e) => {
+                  const el = e.currentTarget;
+                  follow.current =
+                    el.scrollHeight - el.scrollTop - el.clientHeight < 45;
+                  if (follow.current) setNewTranscript(false);
+                }}
+                placeholder="그때 무슨 일이 있었는지 편하게 적거나 말해줘. 완성된 문장이 아니어도 괜찮아."
+              />
+              <div className="answer-bottom">
+                <span>{note.text.length.toLocaleString()} / 12,000자</span>
+                <button
+                  className={`mic-button ${voice.status !== 'idle' ? 'recording' : ''}`}
+                  disabled={busy}
+                  onClick={() =>
+                    voice.status !== 'idle' ? voice.stop() : void voice.start()
+                  }
+                >
+                  {voice.status !== 'idle' ? (
+                    <Pause size={19} />
+                  ) : (
+                    <Mic size={19} />
+                  )}{' '}
+                  {voice.status !== 'idle' ? '멈추기' : '말로 남기기'}
+                </button>
+              </div>
+              {newTranscript && (
+                <button
+                  className="new-transcript"
+                  onClick={() => {
+                    follow.current = true;
+                    if (transcript.current)
+                      transcript.current.scrollTop =
+                        transcript.current.scrollHeight;
+                    setNewTranscript(false);
+                  }}
+                >
+                  새로 받아쓴 내용 <ChevronDown size={16} />
+                </button>
+              )}
+            </div>
+            {notice && (
+              <p className="notice" aria-live="polite">
+                {notice}
+              </p>
+            )}
+            <div className="interview-actions">
+              <button
+                className="primary"
+                disabled={!note.text.trim() || busy || note.text.length > 12000}
+                onClick={() => void next()}
+              >
+                {busy ? <LoaderCircle size={20} className="spin" /> : null}
+                {busy
+                  ? '다음 실마리를 찾는 중…'
+                  : step === 4
+                    ? '내 경험 정리하기'
+                    : '이 답변 남기고 다음'}
+                {!busy && <ArrowRight size={19} />}
+              </button>
+              {step > 0 && (
+                <button
+                  className="text-button"
+                  disabled={busy || note.text.length > 12000}
+                  onClick={() => void finishEarly()}
+                >
+                  여기까지 기록으로 남기기
+                </button>
+              )}
+            </div>
+            {note.answers.length > 0 && (
+              <details className="earlier">
+                <summary>앞서 남긴 이야기 · {note.answers.length}개</summary>
+                {note.answers.map((a, i) => (
+                  <div key={i}>
+                    <strong>{note.questions[i].lens}</strong>
+                    <p>{a}</p>
+                    <button
+                      disabled={busy}
+                      className="text-button"
+                      onClick={() => {
+                        voice.stop();
+                        setEditIndex(i);
+                        setEditText(a);
+                      }}
+                    >
+                      이 답변부터 다시 이어가기
+                    </button>
+                  </div>
+                ))}
+              </details>
+            )}
+          </section>
+        ) : note ? (
+          <section className="result screen-enter">
+            <div className="session-top">
+              <button className="text-button" onClick={home}>
+                <ArrowLeft size={17} /> 내 노트
+              </button>
+              <span aria-live="polite">
+                {saved ? '기기에 저장됨' : '저장 중…'}
+              </span>
+            </div>
+            <div className="result-heading">
+              <span className="eyebrow">
+                <Check size={16} /> 경험을 꺼냈어요
+              </span>
+              <h1>
+                이제, 나를 설명하는
+                <br />
+                재료가 생겼어요.
+              </h1>
+              <p>정답처럼 외우기보다, 내 말이 맞는지 확인해봐요.</p>
+            </div>
+            <label className="title-field">
+              이 경험의 이름
+              <input
+                value={note.title}
+                disabled={busy}
+                maxLength={120}
+                onChange={(e) => updateNote({ title: e.target.value })}
+                placeholder={noteTitle(note)}
+              />
+            </label>
+            {busy ? (
+              <div className="synthesis-loading" aria-live="polite">
+                <LoaderCircle className="spin" />
+                <strong>네 말에서 선택과 근거를 묶고 있어요.</strong>
+                <p>원문은 이미 남겼어요. 나가면 AI 정리는 중단돼요.</p>
+              </div>
+            ) : synthesis ? (
+              <section className="insight-board">
+                <div className="section-heading">
+                  <h2>이 경험에서 꺼낸 이야기</h2>
+                  <span className="ai-label">AI 초안 · 확인 필요</span>
+                </div>
+                <p className="headline">{synthesis.headline}</p>
+                <div className="insight-grid">
+                  {synthesis.insights.map((i, k) => (
+                    <article key={k}>
+                      <span>
+                        0{k + 1} · {i.label}
+                      </span>
+                      <blockquote>{i.quote}</blockquote>
+                      <button
+                        className="text-button"
+                        onClick={() => {
+                          const el = document.getElementById(
+                            `answer-${i.answerIndex}`,
+                          );
+                          if (el instanceof HTMLDetailsElement) el.open = true;
+                          el?.scrollIntoView({
+                            behavior: 'smooth',
+                            block: 'center',
+                          });
+                        }}
+                      >
+                        답변 {i.answerIndex + 1}에서 가져옴{' '}
+                        <ArrowRight size={14} />
+                      </button>
+                    </article>
+                  ))}
+                </div>
+                <div className="gaps">
+                  <h3>다음에 확인할 빈칸</h3>
+                  {synthesis.gaps.map((g, i) => (
+                    <p key={i}>
+                      <span>＋</span>
+                      {g}
+                    </p>
+                  ))}
+                </div>
+                <div className="next-question">
+                  <span>면접 전에 한 번 더</span>
+                  <p>{synthesis.nextQuestion}</p>
+                </div>
+                <p className="small">
+                  인용문은 실제 답변에서 가져왔어요. 제목과 해석은 AI 제안이며,
+                  역량이나 인과관계를 확정하지 않아요.
+                </p>
+              </section>
+            ) : (
+              <section className="insight-board">
+                <h2>먼저, 내 말 그대로</h2>
+                <p>
+                  이번 기록은 원문으로 남겼어요. 아래에서 직접 핵심을 다듬어도
+                  좋아요.
+                </p>
+                <p className="small">
+                  AI 없이도 원문 편집·연결·내보내기는 사용할 수 있어요.
+                </p>
+              </section>
+            )}
+            {notice && (
+              <p className="notice" aria-live="polite">
+                {notice}
+              </p>
+            )}
+            <section className="originals">
+              <div className="section-heading">
+                <h2>내가 말한 원문</h2>
+                <span>수정하면 AI 초안은 해제돼요</span>
+              </div>
+              {note.answers.map((a, i) => (
+                <details id={`answer-${i}`} key={i}>
+                  <summary>
+                    <span>{String(i + 1).padStart(2, '0')}</span>
+                    {note.questions[i]?.lens}
+                    <ChevronDown size={18} />
+                  </summary>
+                  <p>{note.questions[i]?.text}</p>
+                  <textarea
+                    aria-label={`원문 답변 ${i + 1} 수정`}
+                    value={a}
+                    disabled={busy}
+                    onChange={(e) =>
+                      updateNote({
+                        answers: note.answers.map((v, j) =>
+                          j === i ? e.target.value : v,
+                        ),
+                        synthesis: undefined,
+                      })
+                    }
+                  />
+                </details>
+              ))}
+            </section>
+            <section className="connections">
+              <h2>다른 경험과 연결하기</h2>
+              <p>같은 프로젝트나 판단 기준에 같은 태그를 붙여보세요.</p>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const t = tagText.trim().replace(/^#/, '');
+                  if (t && !note.tags.includes(t) && note.tags.length < 12)
+                    updateNote({ tags: [...note.tags, t] });
+                  setTagText('');
+                }}
+              >
+                <input
+                  aria-label="경험 연결 태그"
+                  value={tagText}
+                  maxLength={30}
+                  onChange={(e) => setTagText(e.target.value)}
+                  placeholder="예: 우선순위, 사용자 인터뷰"
+                />
+                <button
+                  className="secondary"
+                  type="submit"
+                  disabled={!tagText.trim() || note.tags.length >= 12}
+                >
+                  <Plus size={17} /> 연결
+                </button>
+              </form>
+              <div className="chips">
+                {note.tags.map((t) => (
+                  <button
+                    key={t}
+                    onClick={() =>
+                      updateNote({ tags: note.tags.filter((x) => x !== t) })
+                    }
+                    aria-label={`${t} 태그 제거`}
+                  >
+                    #{t} ×
+                  </button>
+                ))}
+              </div>
+              {related.length ? (
+                related.map((n) => (
+                  <button
+                    className="related-note"
+                    key={n.id}
+                    onClick={() => open(n)}
+                  >
+                    <BookOpen size={17} />
+                    {noteTitle(n)}
+                    <ArrowRight size={17} />
+                  </button>
+                ))
+              ) : (
+                <p className="small">
+                  같은 태그를 가진 기록이 여기에 연결돼요. AI가 성향을 단정하지
+                  않아요.
+                </p>
+              )}
+            </section>
+            <section className="export-card">
+              <div>
+                <Download size={26} />
+                <h2>내 이야기를, 내 도구로.</h2>
+                <p>
+                  원문과 정리 초안을 한 파일에.
+                  <br />
+                  <strong>Obsidian · Notion에 가져올 수 있어요.</strong>
+                </p>
+              </div>
+              <button
+                className="primary"
+                disabled={busy}
+                onClick={() => download(note)}
+              >
+                기록 받기 <span>.md</span>
+                <Download size={18} />
+              </button>
+              <button
+                className="secondary"
+                disabled={busy}
+                onClick={() => void share()}
+              >
+                <Share2 size={17} /> 공유 또는 복사
+              </button>
+              <details>
+                <summary>가져오는 방법</summary>
+                <p>
+                  Obsidian: 받은 .md 파일을 보관함 폴더에 넣으세요.
+                  <br />
+                  Notion: 가져오기 → 텍스트와 Markdown에서 파일을 선택하세요.
+                  모바일에서 가져오기가 보이지 않으면 PC에서 열어주세요.
+                </p>
+              </details>
+            </section>
+          </section>
+        ) : null}
+        <Dialog open={settings} onOpenChange={setSettings}>
+          <DialogContent className="note-dialog">
+            <DialogTitle>내 기록과 개인정보</DialogTitle>
+            <DialogDescription>
+              기록은 이 브라우저의 기기 저장소에 남아요. 공용 기기에서는 다른
+              사람이 볼 수 있어요.
+            </DialogDescription>
+            <button
+              className="secondary"
+              aria-pressed={dark}
+              onClick={() => setDark((v) => !v)}
+            >
+              {dark ? '밝은 화면으로 바꾸기' : '어두운 화면으로 바꾸기'}
+            </button>
+            <p>
+              서버에는 답변 원문을 저장하지 않지만, 맞춤 질문과 정리 초안을 위해
+              Gemini로 전송해요. 무료 API 입력은 Google 제품 개선에 사용될 수
+              있으므로 개인정보와 회사 기밀은 빼주세요. 음성 인식도
+              기기·브라우저 제공 서비스로 처리될 수 있어요.
+            </p>
+            <p>
+              브라우저 데이터 삭제나 기기 변경으로 기록이 사라질 수 있어요.
+              중요한 기록은 .md로 내려받아 보관해주세요.
+            </p>
+            <p>AI 한도가 소진되면 준비된 질문과 원문 기록으로 이어가요.</p>
+            <button
+              className="secondary"
+              onClick={() => {
+                setSettings(false);
+                setDeleteId('all');
+              }}
+            >
+              <Trash2 size={17} /> 이 기기의 모든 기록 지우기
+            </button>
+            <button className="primary" onClick={() => setSettings(false)}>
+              확인
+            </button>
+          </DialogContent>
+        </Dialog>
+        <Dialog open={consentOpen} onOpenChange={setConsentOpen}>
+          <DialogContent className="note-dialog">
+            <DialogTitle>이야기를 시작하기 전에</DialogTitle>
+            <DialogDescription>
+              답변은 이 기기에 저장돼요. 다음 질문과 정리 초안을 만들 때는
+              Google Gemini로 보내요.
+            </DialogDescription>
+            <p>
+              무료 API 입력은 Google 제품 개선에 사용될 수 있어요. 실명, 연락처,
+              회사 기밀은 빼고 말해주세요. 앱 서버에는 답변 원문을 저장하지
+              않아요.
+            </p>
+            <button className="primary" onClick={accept}>
+              동의하고 시작하기
+            </button>
+            <button className="secondary" onClick={() => setConsentOpen(false)}>
+              돌아가기
+            </button>
+          </DialogContent>
+        </Dialog>
+        <Dialog
+          open={deleteId !== null}
+          onOpenChange={(v) => {
+            if (!v) setDeleteId(null);
+          }}
+        >
+          <DialogContent className="note-dialog">
+            <DialogTitle>
+              {deleteId === 'all'
+                ? '모든 기기 기록을 지울까요?'
+                : '이 기록을 지울까요?'}
+            </DialogTitle>
+            <DialogDescription>
+              이 작업은 되돌릴 수 없어요. 먼저 필요한 기록을 파일로
+              내려받아주세요. 이미 받은 파일은 삭제되지 않아요.
+            </DialogDescription>
+            <button
+              className="danger"
+              onClick={() => {
+                const id = deleteId;
+                const next =
+                  id === 'all' ? [] : notes.filter((n) => n.id !== id);
+                try {
+                  localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+                  loaded.current = true;
+                  setStorageError('');
+                } catch {
+                  setStorageError(
+                    '기기 저장소에서 삭제하지 못했어요. 브라우저의 사이트 데이터 설정을 확인해주세요.',
+                  );
+                  setDeleteId(null);
+                  return;
+                }
+                setNotes(next);
+                setDeleteId(null);
+                if (id === 'all' || id === activeId) home();
+              }}
+            >
+              삭제하기
+            </button>
+            <button className="secondary" onClick={() => setDeleteId(null)}>
+              취소
+            </button>
+          </DialogContent>
+        </Dialog>
+        <Dialog open={reframe} onOpenChange={setReframe}>
+          <DialogContent className="note-dialog">
+            <DialogTitle>어떤 부분이 달랐나요?</DialogTitle>
+            <DialogDescription>
+              없었던 일이나 잘못 짚은 부분을 바로잡아주세요. 추가 AI 호출 없이
+              질문을 바꿔 이어갈 수 있어요.
+            </DialogDescription>
+            <textarea
+              value={reframeText}
+              aria-label="질문의 잘못 짚은 부분"
+              onChange={(e) => setReframeText(e.target.value)}
+              placeholder="예: 팀 프로젝트가 아니라 혼자 했어."
+              maxLength={300}
+            />
+            <button
+              className="primary"
+              disabled={!reframeText.trim()}
+              onClick={() => {
+                if (note) {
+                  const q: Question = {
+                    lens: '내가 겪은 장면',
+                    text: '그 부분은 다르게 이해했구나. 실제로 네가 했거나 고민한 장면 하나를 들려줄래?',
+                    hint: '무엇이 달랐는지부터 말해도 좋아. 하지 않은 일은 없었다고 남겨줘.',
+                  };
+                  updateNote({
+                    questions: [...note.questions.slice(0, step), q],
+                    text: [note.text, `[질문 바로잡기] ${reframeText.trim()}`]
+                      .filter(Boolean)
+                      .join('\n'),
+                  });
+                  setReframe(false);
+                  setHelp(false);
+                }
+              }}
+            >
+              바로잡고 이어가기
+            </button>
+          </DialogContent>
+        </Dialog>
+        <Dialog
+          open={editIndex !== null}
+          onOpenChange={(v) => {
+            if (!v) setEditIndex(null);
+          }}
+        >
+          <DialogContent className="note-dialog">
+            <DialogTitle>이 답변부터 다시 이어갈까요?</DialogTitle>
+            <DialogDescription>
+              이 답변 이후의 질문과 답변은 현재 기록에서 제거돼요. 바뀐 맥락으로
+              다시 질문하므로 AI 호출이 추가될 수 있어요.
+            </DialogDescription>
+            <textarea
+              value={editText}
+              aria-label="이전 답변 수정"
+              onChange={(e) => setEditText(e.target.value)}
+              maxLength={12000}
+            />
+            <button
+              className="secondary"
+              onClick={() => {
+                if (note) download(note);
+              }}
+            >
+              수정 전 원문 먼저 받기
+            </button>
+            <button
+              className="primary"
+              disabled={!editText.trim()}
+              onClick={applyEdit}
+            >
+              수정하고 다시 이어가기
+            </button>
+            <button className="text-button" onClick={() => setEditIndex(null)}>
+              취소
+            </button>
+          </DialogContent>
+        </Dialog>
+        <Dialog open={sample} onOpenChange={setSample}>
+          <DialogContent className="note-dialog">
+            <DialogTitle>이런 기록을 함께 만들어요</DialogTitle>
+            <DialogDescription>
+              아래는 사용자의 실제 기록이 아닌 설명용 예시예요.
+            </DialogDescription>
+            <span className="eyebrow">내가 한 선택</span>
+            <blockquote>“시간이 부족해서 알림 기능을 뺐어.”</blockquote>
+            <p>→ 다음 질문: 알림을 제외할 때 중요하게 본 기준은 뭐였어?</p>
+            <p>
+              결과에는 내가 말한 근거와 더 확인할 부분이 따로 남아요. 말하지
+              않은 성과를 만들어 채우지 않아요.
+            </p>
+            <button className="primary" onClick={() => setSample(false)}>
+              내 경험 꺼내보기
+            </button>
+          </DialogContent>
+        </Dialog>
+      </div>
+    </main>
+  );
 }

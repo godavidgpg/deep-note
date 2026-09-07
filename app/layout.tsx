@@ -14,8 +14,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'Deep Note — 대화로 만드는 Second Brain',
-  description: '장면, 감정, 판단과 고민을 대화로 꺼내 Obsidian 기록으로 남기는 개인 경험 채굴 앱',
+  title: 'Deep Note — 나를 설명하는 경험 노트',
+  description: '다섯 번의 질문으로 경험 속 선택과 이유를 꺼내고, 원문 근거와 함께 정리해 Markdown으로 보관하세요.',
   manifest: '/manifest.webmanifest',
   icons: {
     icon: '/app-icon.png',
@@ -24,7 +24,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: '#070707',
+  themeColor: '#f7f5ef',
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',

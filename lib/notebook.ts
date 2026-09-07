@@ -1,0 +1,198 @@
+export type Kind = 'experience' | 'idea' | 'project' | 'career';
+export type Question = { lens: string; text: string; hint?: string };
+export type Insight = { label: string; quote: string; answerIndex: number };
+export type Synthesis = {
+  headline: string;
+  insights: Insight[];
+  gaps: string[];
+  nextQuestion: string;
+};
+export type Note = {
+  id: string;
+  kind: Kind;
+  role: string;
+  title: string;
+  created: string;
+  updated: string;
+  questions: Question[];
+  answers: string[];
+  text: string;
+  complete: boolean;
+  synthesis?: Synthesis;
+  tags: string[];
+};
+export const STORAGE_KEY = 'deep-note-notebook-v1';
+export const topics = [
+  {
+    kind: 'project' as const,
+    title: '프로젝트',
+    description: '만든 것 뒤에 숨은 선택과 고민',
+  },
+  {
+    kind: 'experience' as const,
+    title: '활동과 경험',
+    description: '작은 행동으로 바꿔본 것',
+  },
+  {
+    kind: 'idea' as const,
+    title: '기획과 아이디어',
+    description: '불편을 발견하고 해결하려던 이유',
+  },
+  {
+    kind: 'career' as const,
+    title: '나의 일하는 방식',
+    description: '반복되는 선택에서 찾는 내 기준',
+  },
+];
+export const flows: Record<Kind, Question[]> = {
+  project: [
+    {
+      lens: '시작한 장면',
+      text: '어떤 프로젝트였어? 시작하게 된 계기부터 편하게 들려줘.',
+    },
+    {
+      lens: '내가 한 일',
+      text: '그 과정에서 네가 직접 한 일 하나를 들려줄래?',
+    },
+    {
+      lens: '선택의 이유',
+      text: '그 방법을 선택할 때 가장 중요하게 본 건 뭐였어?',
+    },
+    {
+      lens: '확인한 것',
+      text: '진행하면서 직접 확인한 반응이나 남은 작업물이 있어?',
+    },
+    { lens: '남은 생각', text: '이 경험 이후 달라진 생각이 있다면 뭐야?' },
+  ],
+  experience: [
+    {
+      lens: '경험의 장면',
+      text: '최근 활동이나 일에서 기억에 남는 장면 하나를 들려줘.',
+    },
+    { lens: '내가 한 일', text: '그 장면에서 네가 직접 한 행동은 뭐였어?' },
+    { lens: '선택의 이유', text: '그 행동을 하게 된 당시의 생각이 궁금해.' },
+    {
+      lens: '확인한 것',
+      text: '그 뒤 직접 본 변화가 있어? 없었다면 그대로 말해줘도 좋아.',
+    },
+    { lens: '남은 생각', text: '지금 다시 돌아보면 어떤 생각이 들어?' },
+  ],
+  idea: [
+    {
+      lens: '불편의 장면',
+      text: '그 아이디어가 떠오르게 한 불편을 실제 장면으로 들려줘.',
+    },
+    { lens: '직접 본 것', text: '그 불편에 대해 직접 확인한 건 어디까지야?' },
+    {
+      lens: '선택의 이유',
+      text: '네가 생각한 방법에서 가장 중요하게 지키고 싶은 건 뭐야?',
+    },
+    {
+      lens: '아직 모르는 것',
+      text: '작게 확인해보고 싶은 가정이 하나 있다면 뭐야?',
+    },
+    { lens: '다음 행동', text: '지금 가능한 작은 첫 행동은 뭐라고 생각해?' },
+  ],
+  career: [
+    {
+      lens: '경험의 장면',
+      text: '최근에 유독 신경 써서 했던 일 하나를 들려줘.',
+    },
+    { lens: '내가 한 일', text: '그 일에서 네가 직접 챙긴 부분은 뭐였어?' },
+    { lens: '나의 기준', text: '그 부분을 중요하게 여긴 이유가 뭐였어?' },
+    { lens: '확인한 것', text: '그 방식을 쓰면서 직접 확인한 점이 있어?' },
+    { lens: '다음 선택', text: '다음에도 유지하고 싶은 방식이 있다면 뭐야?' },
+  ],
+};
+export function newNote(kind: Kind, role: string): Note {
+  const now = new Date().toISOString();
+  return {
+    id: crypto.randomUUID(),
+    kind,
+    role,
+    title: '',
+    created: now,
+    updated: now,
+    questions: [flows[kind][0]],
+    answers: [],
+    text: '',
+    complete: false,
+    tags: [],
+  };
+}
+export function isNote(value: unknown): value is Note {
+  if (!value || typeof value !== 'object') return false;
+  const n = value as Note;
+  return (
+    typeof n.id === 'string' &&
+    Object.hasOwn(flows, n.kind) &&
+    typeof n.role === 'string' &&
+    typeof n.title === 'string' &&
+    typeof n.created === 'string' &&
+    typeof n.updated === 'string' &&
+    typeof n.text === 'string' &&
+    typeof n.complete === 'boolean' &&
+    Array.isArray(n.answers) &&
+    n.answers.length <= 5 &&
+    n.answers.every((a) => typeof a === 'string') &&
+    Array.isArray(n.questions) &&
+    n.questions.length <= 5 &&
+    n.questions.every(
+      (q) => q && typeof q.text === 'string' && typeof q.lens === 'string',
+    ) &&
+    Array.isArray(n.tags) &&
+    n.tags.every((t) => typeof t === 'string')
+  );
+}
+export function readNotes(raw: string | null): Note[] {
+  if (!raw) return [];
+  const data: unknown = JSON.parse(raw);
+  if (!Array.isArray(data) || !data.every(isNote))
+    throw Error('invalid notebook');
+  return data;
+}
+export function noteTitle(n: Note) {
+  return n.title.trim() || n.answers[0]?.slice(0, 38) || '아직 이름 없는 경험';
+}
+export function verifiedSynthesis(
+  value: unknown,
+  answers: string[],
+): Synthesis | undefined {
+  if (!value || typeof value !== 'object') return;
+  const s = value as Synthesis;
+  if (
+    typeof s.headline !== 'string' ||
+    !Array.isArray(s.insights) ||
+    !Array.isArray(s.gaps) ||
+    typeof s.nextQuestion !== 'string'
+  )
+    return;
+  const insights = s.insights
+    .filter(
+      (i) =>
+        i &&
+        typeof i.label === 'string' &&
+        typeof i.quote === 'string' &&
+        i.quote.trim().length > 0 &&
+        Number.isInteger(i.answerIndex) &&
+        i.answerIndex >= 0 &&
+        typeof answers[i.answerIndex] === 'string' &&
+        answers[i.answerIndex].includes(i.quote),
+    )
+    .slice(0, 4)
+    .map((i) => ({ ...i, label: i.label.slice(0, 60) }));
+  if (!insights.length) return;
+  return {
+    headline: s.headline.slice(0, 140),
+    insights,
+    gaps: s.gaps
+      .filter((g) => typeof g === 'string')
+      .slice(0, 3)
+      .map((g) => g.slice(0, 180)),
+    nextQuestion: s.nextQuestion.slice(0, 200),
+  };
+}
+export function toMarkdown(n: Note): string {
+  const s = verifiedSynthesis(n.synthesis, n.answers);
+  return `---\ntype: ${n.kind}\ncreated: ${n.created}\nstatus: ${n.complete ? 'review' : 'inbox'}\ntags: ${JSON.stringify(['경험정리', ...n.tags])}\n---\n\n# ${noteTitle(n)}\n\n관심 직무: ${n.role || '탐색 중'}\n\n${s ? `## AI 정리 초안 — 본인 확인 필요\n\n${s.headline}\n\n${s.insights.map((i) => `### ${i.label}\n\n> ${i.quote.replace(/\n/g, '\n> ')}\n\n근거: 답변 ${i.answerIndex + 1}`).join('\n\n')}\n\n## 더 확인할 부분\n\n${s.gaps.map((g) => `- [ ] ${g}`).join('\n')}\n\n다음에 되짚을 질문: ${s.nextQuestion}\n\n` : ''}## 내가 말한 원문\n\n${n.answers.map((a, i) => `### ${i + 1}. ${n.questions[i]?.lens || '경험'}\n\n질문: ${n.questions[i]?.text || ''}\n\n${a}`).join('\n\n')}\n\n> 원문은 본인 답변입니다. AI의 해석은 사실이나 역량 평가로 확정하지 않았습니다.\n`;
+}
