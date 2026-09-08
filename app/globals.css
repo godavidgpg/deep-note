@@ -1009,6 +1009,257 @@ blockquote {
 [data-theme='dark'] .app-shell {
   border-color: var(--line);
 }
+.application-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  text-align: left;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 22px;
+  margin-top: 24px;
+  color: var(--ink);
+}
+.application-entry strong,
+.application-entry small {
+  display: block;
+}
+.application-entry svg {
+  color: var(--accent);
+}
+.career-panel {
+  margin: 32px 0;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+}
+.career-panel > h2 {
+  margin: 10px 0;
+}
+.career-panel > p,
+.career-studio > p {
+  margin: 12px 0;
+  color: var(--muted);
+}
+.career-context {
+  margin: 18px 0;
+}
+.career-context summary {
+  font-weight: 600;
+}
+.career-context summary > span {
+  font-size: 0.875rem;
+  color: var(--muted);
+  margin-left: 8px;
+}
+.career-fields {
+  display: grid;
+  gap: 16px;
+  margin: 18px 0 24px;
+}
+.career-fields label {
+  display: block;
+  font-size: 1rem;
+  font-weight: 600;
+}
+.career-fields label > span {
+  font-size: 0.875rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+.career-fields input,
+.career-fields textarea {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 10px;
+  padding: 12px;
+  color: var(--ink);
+  font-size: 1rem;
+}
+.career-fields textarea {
+  min-height: 120px;
+}
+.career-fields input {
+  min-height: 48px;
+}
+.career-fields input[type='number'] {
+  max-width: 180px;
+}
+.send-consent {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  font-size: 0.875rem;
+  line-height: 1.8;
+  margin: 18px 0;
+}
+.send-consent [data-slot='checkbox'],
+.candidate-list [data-slot='checkbox'] {
+  margin-top: 5px;
+  border: 1px solid var(--muted);
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+.send-consent [data-checked],
+.candidate-list [data-checked] {
+  background: var(--accent);
+  color: var(--surface);
+}
+.career-tabs {
+  margin-top: 24px;
+}
+.career-tabs [data-slot='tabs-list'] {
+  display: flex;
+  width: 100%;
+  height: auto;
+  min-height: 48px;
+  background: var(--soft);
+  padding: 4px;
+}
+.career-tabs [data-slot='tabs-trigger'] {
+  min-height: 44px;
+  padding: 8px;
+  font-size: 0.9rem;
+  white-space: normal;
+  color: var(--muted);
+}
+.career-tabs [data-slot='tabs-trigger'][data-active] {
+  background: var(--surface);
+  color: var(--ink);
+}
+.career-tabs [data-slot='tabs-content'] {
+  padding-top: 16px;
+  font-size: 1rem;
+}
+.star-grid {
+  display: grid;
+  gap: 12px;
+  margin: 16px 0;
+}
+.star-grid article {
+  border-left: 3px solid var(--accent);
+  background: var(--paper);
+  padding: 16px;
+  border-radius: 0 10px 10px 0;
+}
+.star-grid h3 {
+  font-size: 0.95rem;
+  color: var(--accent);
+  margin-bottom: 8px;
+}
+.star-grid p {
+  font-size: 1rem;
+  white-space: pre-wrap;
+}
+.star-grid summary {
+  font-size: 0.875rem;
+  color: var(--muted);
+  margin-top: 6px;
+}
+.star-grid blockquote,
+.recommendations blockquote {
+  font-size: 0.95rem;
+  border-left: 2px solid var(--line);
+  padding-left: 12px;
+}
+.star-grid blockquote small,
+.recommendations blockquote small {
+  display: block;
+  margin-top: 6px;
+}
+.draft-label {
+  display: block;
+  font-size: 0.95rem;
+}
+.draft-label textarea {
+  display: block;
+  width: 100%;
+  min-height: 300px;
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  padding: 16px;
+  font-size: 1rem;
+}
+.draft-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 14px 0;
+}
+.draft-actions > button {
+  flex: 1;
+}
+.career-studio > h1 {
+  margin: 14px 0;
+}
+.career-studio > .eyebrow {
+  margin-top: 14px;
+}
+.candidate-list {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0;
+}
+.candidate-list > label {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.candidate-list strong,
+.candidate-list small {
+  display: block;
+}
+.recommendations {
+  margin-top: 32px;
+}
+.recommendations > p {
+  margin: 10px 0;
+}
+.recommendations article {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 22px;
+  margin: 18px 0;
+}
+.recommendations h3 {
+  margin: 12px 0;
+}
+.recommendations article > p {
+  margin: 12px 0;
+}
+.recommendations .secondary {
+  width: 100%;
+  margin-top: 18px;
+}
+@media (max-width: 480px) {
+  .career-panel {
+    padding: 18px;
+  }
+  .career-tabs [data-slot='tabs-trigger'] {
+    font-size: 0.875rem;
+    padding: 6px;
+  }
+  .recommendations article {
+    padding: 18px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

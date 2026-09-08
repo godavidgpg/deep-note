@@ -41,6 +41,8 @@ import {
   type Question,
 } from '@/lib/notebook';
 import { useDictation } from '@/lib/use-dictation';
+import { CareerStudio, DraftPanel, StarView } from '@/components/career-studio';
+import type { CareerContext } from '@/lib/career';
 
 const ORIGIN = 'https://deep-note-second-brain.vudrkd116.chatgpt.site';
 const date = (v: string) =>
@@ -51,7 +53,10 @@ export default function Home() {
     [ready, setReady] = useState(false),
     [storageError, setStorageError] = useState(''),
     [saved, setSaved] = useState(false);
-  const [view, setView] = useState<'home' | 'interview' | 'result'>('home'),
+  const [applicationContext, setApplicationContext] = useState<CareerContext>();
+  const [view, setView] = useState<'home' | 'interview' | 'result' | 'career'>(
+      'home',
+    ),
     [role, setRole] = useState(''),
     [notice, setNotice] = useState(''),
     [busy, setBusy] = useState(false),
@@ -88,7 +93,12 @@ export default function Home() {
     setNotes((v) =>
       v.map((n) =>
         n.id === activeId
-          ? { ...n, ...patch, updated: new Date().toISOString() }
+          ? {
+              ...n,
+              ...patch,
+              ...(patch.answers ? { career: undefined } : {}),
+              updated: new Date().toISOString(),
+            }
           : n,
       ),
     );
@@ -197,6 +207,7 @@ export default function Home() {
     setNotice('');
   }
   function open(n: Note) {
+    setApplicationContext(undefined);
     voice.stop();
     abort.current?.abort();
     run.current++;
@@ -444,6 +455,15 @@ export default function Home() {
         )}
         {!ready ? (
           <p aria-live="polite">내 기록을 불러오는 중…</p>
+        ) : view === 'career' ? (
+          <CareerStudio
+            notes={notes}
+            onBack={home}
+            onChoose={(n, context) => {
+              open(n);
+              setApplicationContext(context);
+            }}
+          />
         ) : view === 'home' ? (
           <section className="home screen-enter">
             <div className="home-heading">
@@ -527,6 +547,16 @@ export default function Home() {
                 어떤 기록이 만들어지나요? <ArrowRight size={16} />
               </button>
             </section>
+            <button
+              className="application-entry"
+              onClick={() => setView('career')}
+            >
+              <span>
+                <strong>공고·문항에 맞는 경험 찾기</strong>
+                <small>내 행동의 근거로 지원할 이야기를 골라요.</small>
+              </span>
+              <ArrowRight size={22} />
+            </button>
             <section className="library">
               <div className="section-heading">
                 <h2>
@@ -797,6 +827,12 @@ export default function Home() {
                   <span className="ai-label">AI 초안 · 확인 필요</span>
                 </div>
                 <p className="headline">{synthesis.headline}</p>
+                {synthesis.star && (
+                  <>
+                    <h3>STAR + 배움으로 정리</h3>
+                    <StarView star={synthesis.star} />
+                  </>
+                )}
                 <div className="insight-grid">
                   {synthesis.insights.map((i, k) => (
                     <article key={k}>
@@ -857,6 +893,33 @@ export default function Home() {
               <p className="notice" aria-live="polite">
                 {notice}
               </p>
+            )}
+            {!busy && (
+              <DraftPanel
+                key={note.id}
+                note={note}
+                initialContext={applicationContext}
+                onSave={(career) => {
+                  const current = notesRef.current.find(
+                    (n) => n.id === note.id,
+                  );
+                  if (
+                    !current ||
+                    JSON.stringify(current.answers) !== career.sourceKey
+                  )
+                    return false;
+                  setSaved(false);
+                  setNotes((prev) =>
+                    prev.map((n) =>
+                      n.id === note.id &&
+                      JSON.stringify(n.answers) === career.sourceKey
+                        ? { ...n, career, updated: new Date().toISOString() }
+                        : n,
+                    ),
+                  );
+                  return true;
+                }}
+              />
             )}
             <section className="originals">
               <div className="section-heading">
@@ -949,11 +1012,11 @@ export default function Home() {
             <section className="export-card">
               <div>
                 <Download size={26} />
-                <h2>내 이야기를, 내 도구로.</h2>
+                <h2>지원서에 옮길 이야기로.</h2>
                 <p>
                   원문과 정리 초안을 한 파일에.
                   <br />
-                  <strong>Obsidian · Notion에 가져올 수 있어요.</strong>
+                  <strong>원문과 초안을 함께 보관하세요.</strong>
                 </p>
               </div>
               <button

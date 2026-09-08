@@ -1,3 +1,11 @@
+import {
+  verifyStar,
+  verifyDraft,
+  draftMarkdown,
+  starMarkdown,
+  type Star,
+  type SavedDraft,
+} from './career';
 export type Kind = 'experience' | 'idea' | 'project' | 'career';
 export type Question = { lens: string; text: string; hint?: string };
 export type Insight = { label: string; quote: string; answerIndex: number };
@@ -6,6 +14,7 @@ export type Synthesis = {
   insights: Insight[];
   gaps: string[];
   nextQuestion: string;
+  star?: Star;
 };
 export type Note = {
   id: string;
@@ -19,6 +28,7 @@ export type Note = {
   text: string;
   complete: boolean;
   synthesis?: Synthesis;
+  career?: SavedDraft;
   tags: string[];
 };
 export const STORAGE_KEY = 'deep-note-notebook-v1';
@@ -190,9 +200,14 @@ export function verifiedSynthesis(
       .slice(0, 3)
       .map((g) => g.slice(0, 180)),
     nextQuestion: s.nextQuestion.slice(0, 200),
+    star: verifyStar(s.star, answers),
   };
 }
 export function toMarkdown(n: Note): string {
   const s = verifiedSynthesis(n.synthesis, n.answers);
-  return `---\ntype: ${n.kind}\ncreated: ${n.created}\nstatus: ${n.complete ? 'review' : 'inbox'}\ntags: ${JSON.stringify(['경험정리', ...n.tags])}\n---\n\n# ${noteTitle(n)}\n\n관심 직무: ${n.role || '탐색 중'}\n\n${s ? `## AI 정리 초안 — 본인 확인 필요\n\n${s.headline}\n\n${s.insights.map((i) => `### ${i.label}\n\n> ${i.quote.replace(/\n/g, '\n> ')}\n\n근거: 답변 ${i.answerIndex + 1}`).join('\n\n')}\n\n## 더 확인할 부분\n\n${s.gaps.map((g) => `- [ ] ${g}`).join('\n')}\n\n다음에 되짚을 질문: ${s.nextQuestion}\n\n` : ''}## 내가 말한 원문\n\n${n.answers.map((a, i) => `### ${i + 1}. ${n.questions[i]?.lens || '경험'}\n\n질문: ${n.questions[i]?.text || ''}\n\n${a}`).join('\n\n')}\n\n> 원문은 본인 답변입니다. AI의 해석은 사실이나 역량 평가로 확정하지 않았습니다.\n`;
+  const draft =
+    n.career?.sourceKey === JSON.stringify(n.answers)
+      ? verifyDraft(n.career, n.answers)
+      : undefined;
+  return `---\ntype: ${n.kind}\ncreated: ${n.created}\nstatus: ${n.complete ? 'review' : 'inbox'}\ntags: ${JSON.stringify(['경험정리', ...n.tags])}\n---\n\n# ${noteTitle(n)}\n\n관심 직무: ${n.role || '탐색 중'}\n\n${s ? `## AI 정리 초안 — 본인 확인 필요\n\n${s.headline}\n\n${s.insights.map((i) => `### ${i.label}\n\n> ${i.quote.replace(/\n/g, '\n> ')}\n\n근거: 답변 ${i.answerIndex + 1}`).join('\n\n')}\n\n## 더 확인할 부분\n\n${s.gaps.map((g) => `- [ ] ${g}`).join('\n')}\n\n다음에 되짚을 질문: ${s.nextQuestion}\n\n` : ''}${draft ? draftMarkdown(draft) + '\n\n' : s?.star ? starMarkdown(s.star) + '\n\n' : ''}## 내가 말한 원문\n\n${n.answers.map((a, i) => `### ${i + 1}. ${n.questions[i]?.lens || '경험'}\n\n질문: ${n.questions[i]?.text || ''}\n\n${a}`).join('\n\n')}\n\n> 원문은 본인 답변입니다. AI의 해석은 사실이나 역량 평가로 확정하지 않았습니다.\n`;
 }
