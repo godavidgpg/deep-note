@@ -162,7 +162,59 @@ export function readNotes(raw: string | null): Note[] {
   return data;
 }
 export function noteTitle(n: Note) {
-  return n.title.trim() || n.answers[0]?.slice(0, 38) || '아직 이름 없는 경험';
+  return (
+    n.title.trim() ||
+    n.answers[0]?.slice(0, 38) ||
+    n.text.trim().slice(0, 38) ||
+    '아직 이름 없는 경험'
+  );
+}
+export type NoteFilter = 'all' | 'draft' | 'complete';
+export function findNotes(
+  notes: Note[],
+  query = '',
+  filter: NoteFilter = 'all',
+) {
+  const terms = query
+    .normalize('NFKC')
+    .toLocaleLowerCase()
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  return notes
+    .filter((n) => {
+      if (filter === 'draft' && n.complete) return false;
+      if (filter === 'complete' && !n.complete) return false;
+      const text = [
+        noteTitle(n),
+        n.role,
+        topics.find((t) => t.kind === n.kind)?.title,
+        ...n.tags,
+        ...n.answers,
+        n.text,
+      ]
+        .join(' ')
+        .normalize('NFKC')
+        .toLocaleLowerCase();
+      return terms.every((term) => text.includes(term));
+    })
+    .sort((a, b) => b.updated.localeCompare(a.updated));
+}
+export function editAnswer(n: Note, index: number, text: string): Note {
+  if (
+    !Number.isInteger(index) ||
+    index < 0 ||
+    index >= n.answers.length ||
+    !text.trim()
+  )
+    return n;
+  return {
+    ...n,
+    answers: n.answers.map((a, i) => (i === index ? text : a)),
+    synthesis: undefined,
+    career: undefined,
+    updated: new Date().toISOString(),
+  };
 }
 export function verifiedSynthesis(
   value: unknown,
@@ -204,6 +256,12 @@ export function verifiedSynthesis(
   };
 }
 export function toMarkdown(n: Note): string {
+  const original = recordMarkdown(n);
+  if (!n.text.trim()) return original;
+  const q = n.questions[n.answers.length];
+  return `${original}\n## 작성 중인 답변 — 아직 제출하지 않음\n\n질문: ${q?.text || '자유 기록'}\n\n${n.text}\n`;
+}
+function recordMarkdown(n: Note): string {
   const s = verifiedSynthesis(n.synthesis, n.answers);
   const draft =
     n.career?.sourceKey === JSON.stringify(n.answers)

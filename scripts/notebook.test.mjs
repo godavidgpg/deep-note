@@ -27,6 +27,51 @@ const lib = await import(
   `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`
 );
 const { newNote, readNotes, verifiedSynthesis, toMarkdown } = lib;
+test('unfinished answer and its question survive Markdown export', () => {
+  const n = newNote('idea', '');
+  n.text = '아직 정리하지 않은 이야기\n두 번째 줄';
+  const md = toMarkdown(n);
+  assert.ok(md.includes(n.text));
+  assert.ok(md.includes(n.questions[0].text));
+  assert.match(md, /작성 중인 답변/);
+  assert.equal(n.answers.length, 0);
+});
+test('editing earlier answers preserves later answers, questions and unsent text', () => {
+  const n = newNote('project', '');
+  n.answers = ['첫 답변', '두 번째 답변'];
+  n.questions = lib.flows.project.slice(0, 3);
+  n.text = '작성 중인 세 번째 이야기';
+  n.synthesis = { headline: '기존 해석' };
+  n.career = { essay: '기존 초안' };
+  const edited = lib.editAnswer(n, 0, '바로잡은 첫 답변');
+  assert.deepEqual(edited.answers, ['바로잡은 첫 답변', '두 번째 답변']);
+  assert.deepEqual(edited.questions, n.questions);
+  assert.equal(edited.text, n.text);
+  assert.equal(edited.complete, false);
+  assert.equal(edited.synthesis, undefined);
+  assert.equal(edited.career, undefined);
+  assert.equal(n.answers[0], '첫 답변');
+  assert.equal(lib.editAnswer(n, 99, '수정'), n);
+});
+test('library searches original text, role and tags, including unfinished notes', () => {
+  const a = newNote('project', '서비스 기획');
+  a.text = '알림을 빼기로 결정';
+  a.tags = ['우선순위'];
+  a.updated = '2026-09-10T10:00:00.000Z';
+  const b = newNote('experience', '개발');
+  b.complete = true;
+  b.answers = ['사용자 인터뷰'];
+  b.updated = '2026-09-11T10:00:00.000Z';
+  assert.deepEqual(
+    lib.findNotes([a, b]).map((n) => n.id),
+    [b.id, a.id],
+  );
+  assert.deepEqual(lib.findNotes([a, b], '알림 우선순위', 'draft'), [a]);
+  assert.deepEqual(lib.findNotes([a, b], '서비스'), [a]);
+  assert.deepEqual(lib.findNotes([a, b], '알림', 'complete'), []);
+  assert.deepEqual(lib.findNotes([a, b], '인터뷰', 'complete'), [b]);
+  assert.equal(lib.noteTitle(a), a.text);
+});
 const sampleNotes = [
   {
     id: 'one',
@@ -40,6 +85,52 @@ const sampleContext = {
   limit: 700,
   url: '',
 };
+test('posting classification accepts only verbatim lines and keeps absent fields empty', () => {
+  const source = '회사: 예시 회사\n앱 기획\n사용자 인터뷰\n문서 작성 경험';
+  const value = {
+    ...career.EMPTY_POSTING,
+    company: '예시 회사',
+    role: '앱 기획',
+    duties: '사용자 인터뷰',
+    required: '문서 작성 경험',
+  };
+  assert.deepEqual(career.verifyPosting(value, source), value);
+  assert.equal(
+    career.verifyPosting({ ...value, preferred: '영어 능통' }, source),
+    undefined,
+  );
+  assert.equal(
+    career.verifyPosting({ ...value, company: 7 }, source),
+    undefined,
+  );
+});
+test('posting parser bounds input and excludes experience notes from payload', () => {
+  const task = career.prepareCareer({
+    action: 'parse',
+    source: '앱 기획 공고',
+    notes: sampleNotes,
+  });
+  assert.deepEqual(task.notes, []);
+  assert.deepEqual(task.input, { source: '앱 기획 공고' });
+  assert.equal(
+    career.prepareCareer({ action: 'parse', source: '' }),
+    undefined,
+  );
+  assert.equal(
+    career.prepareCareer({ action: 'parse', source: 'a'.repeat(12001) }),
+    undefined,
+  );
+});
+test('structured posting distinguishes required and preferred conditions', () => {
+  const text = career.postingText({
+    ...career.EMPTY_POSTING,
+    required: '문서 작성 경험',
+    preferred: '게임 개발 경험',
+  });
+  assert.match(text, /필수 자격요건\n문서 작성 경험/);
+  assert.match(text, /우대사항\n게임 개발 경험/);
+  assert.ok(!text.includes('회사명'));
+});
 test('career rejects empty scope, excessive selections and duplicate IDs', () => {
   const base = { action: 'match', notes: sampleNotes, ...sampleContext };
   assert.ok(career.prepareCareer(base));
@@ -309,7 +400,14 @@ test('API validates input, daily cap, structured questions and summary with mock
     assert.equal((await POST(request(input))).status, 429);
     assert.equal(calls, 0);
     allowance = true;
-    const careerInput = { mode: 'career', action: 'match', notes: [{id: 'one', title: '알림 제외', answers: input.answers}], job: '우선순위 판단', question: '', limit: 700 };
+    const careerInput = {
+      mode: 'career',
+      action: 'match',
+      notes: [{ id: 'one', title: '알림 제외', answers: input.answers }],
+      job: '우선순위 판단',
+      question: '',
+      limit: 700,
+    };
     allowance = false;
     assert.equal((await POST(request(careerInput))).status, 429);
     assert.equal(calls, 0);
@@ -335,10 +433,45 @@ test('API validates input, daily cap, structured questions and summary with mock
       (await POST(request({ ...input, mode: 'summary' }))).status,
       502,
     );
-    reply = { matches: [{ noteId: 'one', requirement: '우선순위 판단', reason: '알림을 제외한 결정', evidence: [{quote: '알림을 뺐어.', answerIndex: 0}], gaps: ['판단 기준'], angle: '범위 조정', fit: 'partial' }], message: '' };
+    reply = {
+      matches: [
+        {
+          noteId: 'one',
+          requirement: '우선순위 판단',
+          reason: '알림을 제외한 결정',
+          evidence: [{ quote: '알림을 뺐어.', answerIndex: 0 }],
+          gaps: ['판단 기준'],
+          angle: '범위 조정',
+          fit: 'partial',
+        },
+      ],
+      message: '',
+    };
     const matched = await POST(request(careerInput));
     assert.equal(matched.status, 200);
     assert.equal((await matched.json()).result.matches[0].noteId, 'one');
+    const beforeParse = calls;
+    allowance = false;
+    assert.equal(
+      (
+        await POST(
+          request({
+            mode: 'career',
+            action: 'parse',
+            source: '문서 작성 경험',
+          }),
+        )
+      ).status,
+      429,
+    );
+    assert.equal(calls, beforeParse);
+    allowance = true;
+    reply = { ...career.EMPTY_POSTING, required: '문서 작성 경험' };
+    const parsed = await POST(
+      request({ mode: 'career', action: 'parse', source: '문서 작성 경험' }),
+    );
+    assert.equal(parsed.status, 200);
+    assert.equal((await parsed.json()).result.required, '문서 작성 경험');
   } finally {
     globalThis.fetch = savedFetch;
     delete globalThis.__notebookEnv;

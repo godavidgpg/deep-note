@@ -1,6 +1,11 @@
 import { env } from 'cloudflare:workers';
 import { verifiedSynthesis } from '@/lib/notebook';
-import { prepareCareer, verifyDraft, verifyMatches } from '@/lib/career';
+import {
+  prepareCareer,
+  verifyDraft,
+  verifyMatches,
+  verifyPosting,
+} from '@/lib/career';
 
 export const runtime = 'edge';
 
@@ -257,9 +262,11 @@ answerIndex는 답변 순서의 0부터 시작하는 정수다. insights는 실�
     }
     if (career) {
       const resultValue =
-        career.action === 'draft'
-          ? verifyDraft(result, career.notes[0].answers)
-          : verifyMatches(result, career.notes, career.context);
+        career.action === 'parse'
+          ? verifyPosting(result, career.context.job)
+          : career.action === 'draft'
+            ? verifyDraft(result, career.notes[0].answers)
+            : verifyMatches(result, career.notes, career.context);
       if (!resultValue)
         return json(
           { error: '답변 원문과 연결 근거를 확인하지 못했어요.' },

@@ -1,4 +1,5 @@
 'use client';
+import { ContextFields } from '@/components/application-context';
 import { useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import {
@@ -40,7 +41,7 @@ async function generate(
         action,
         job: context.job,
         question: context.question,
-        limit: context.limit,
+        limit: action === 'match' ? 700 : context.limit,
         notes: notes.map((n) => ({
           id: n.id,
           title: noteTitle(n),
@@ -57,69 +58,6 @@ async function generate(
     );
   const data = (await response.json()) as { result?: unknown };
   return data.result;
-}
-function ContextFields({
-  value,
-  onChange,
-  disabled = false,
-}: {
-  value: CareerContext;
-  onChange: (v: CareerContext) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <div className="career-fields">
-      <label>
-        공고 링크 <span>선택 · 참고용으로만 보관</span>
-        <input
-          type="url"
-          value={value.url}
-          maxLength={2000}
-          disabled={disabled}
-          placeholder="https://…"
-          onChange={(e) => onChange({ ...value, url: e.target.value })}
-        />
-      </label>
-      <p className="small">
-        링크의 내용은 자동으로 읽지 않아요. 아래에 업무·자격요건 또는 자소서
-        문항을 붙여넣어주세요.
-      </p>
-      <label>
-        공고의 주요 업무·자격요건
-        <textarea
-          value={value.job}
-          maxLength={10000}
-          disabled={disabled}
-          onChange={(e) => onChange({ ...value, job: e.target.value })}
-          placeholder="예: 사용자 문제를 파악하고 우선순위를 정해 서비스를 개선합니다."
-        />
-      </label>
-      <label>
-        자소서 항목 또는 면접 질문
-        <textarea
-          value={value.question}
-          maxLength={2000}
-          disabled={disabled}
-          onChange={(e) => onChange({ ...value, question: e.target.value })}
-          placeholder="예: 제한된 자원 속에서 문제를 해결한 경험을 소개해주세요."
-        />
-      </label>
-      <label>
-        자소서 목표 글자 수 <span>공백 포함 · 200~2,000자</span>
-        <input
-          type="number"
-          min={200}
-          max={2000}
-          step={100}
-          value={value.limit}
-          disabled={disabled}
-          onChange={(e) =>
-            onChange({ ...value, limit: Number(e.target.value) })
-          }
-        />
-      </label>
-    </div>
-  );
 }
 export function StarView({ star }: { star: Star }) {
   return (
@@ -157,6 +95,7 @@ export function DraftPanel({
       initialContext ?? note.career?.context ?? EMPTY_CONTEXT,
     ),
     [busy, setBusy] = useState(false),
+    [parsing, setParsing] = useState(false),
     [notice, setNotice] = useState(''),
     [consent, setConsent] = useState(false);
   const controller = useRef<AbortController | null>(null),
@@ -261,6 +200,7 @@ export function DraftPanel({
             setConsent(false);
           }}
           disabled={busy}
+          onWorking={setParsing}
         />
       </details>
       <label className="send-consent" htmlFor="draft-consent">
@@ -284,6 +224,7 @@ export function DraftPanel({
         className="primary"
         disabled={
           busy ||
+          parsing ||
           !consent ||
           !validLimit ||
           !note.answers.length ||
@@ -392,17 +333,22 @@ export function CareerStudio({
   notes,
   onBack,
   onChoose,
+  initialContext,
+  onContextChange,
 }: {
   notes: Note[];
   onBack: () => void;
   onChoose: (note: Note, context: CareerContext) => void;
+  initialContext: CareerContext;
+  onContextChange: (context: CareerContext) => void;
 }) {
-  const [context, setContext] = useState<CareerContext>(EMPTY_CONTEXT),
+  const [context, setContext] = useState<CareerContext>(initialContext),
     [selected, setSelected] = useState<string[]>([]),
     [consent, setConsent] = useState(false),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState(''),
-    [result, setResult] = useState<Matches>();
+    [result, setResult] = useState<Matches>(),
+    [parsing, setParsing] = useState(false);
   const ctl = useRef<AbortController | null>(null),
     live = useRef(true);
   useEffect(() => {
@@ -422,6 +368,7 @@ export function CareerStudio({
   const total = chosen.reduce((s, n) => s + n.answers.join('').length, 0);
   const changeContext = (v: CareerContext) => {
     setContext(v);
+    onContextChange(v);
     setResult(undefined);
     setConsent(false);
   };
@@ -467,7 +414,13 @@ export function CareerStudio({
         어떤 경험을 꺼낼까요?
       </h1>
       <p>공고의 요구와 내 행동 사이에 실제 연결점이 있는지 찾아요.</p>
-      <ContextFields value={context} onChange={changeContext} disabled={busy} />
+      <ContextFields
+        value={context}
+        onChange={changeContext}
+        disabled={busy}
+        showLimit={false}
+        onWorking={setParsing}
+      />
       <h2>분석할 경험 선택</h2>
       <p className="small">최대 5개 · 선택한 원문만 전송 · 합계 60,000자까지</p>
       {!candidates.length ? (
@@ -530,13 +483,11 @@ export function CareerStudio({
         onClick={() => void run()}
         disabled={
           busy ||
+          parsing ||
           !consent ||
           !chosen.length ||
           total > 60000 ||
-          (!context.job.trim() && !context.question.trim()) ||
-          !Number.isInteger(context.limit) ||
-          context.limit < 200 ||
-          context.limit > 2000
+          (!context.job.trim() && !context.question.trim())
         }
       >
         {busy ? (
@@ -547,8 +498,9 @@ export function CareerStudio({
         {busy ? '요구사항과 원문을 비교하는 중…' : '선택한 경험 추천받기'}
       </button>
       <p className="small">
-        추천 1회가 공용 한도에 포함돼요. 이 화면을 나가면 입력한 공고와 추천
-        결과는 사라져요. 선택 후 만든 초안은 해당 노트에 저장돼요.
+        추천 1회가 공용 한도에 포함돼요. 공고·문항은 탭 이동 시 유지되지만
+        새로고침하면 사라져요. 추천 결과는 이 화면에서만 확인할 수 있고, 생성한
+        초안은 해당 경험 노트에 저장돼요.
       </p>
       {notice && (
         <p className="notice" aria-live="polite">

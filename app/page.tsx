@@ -22,6 +22,7 @@ import {
   Pause,
   Plus,
   Settings,
+  Search,
   Share2,
   ShieldCheck,
   Sparkles,
@@ -29,6 +30,8 @@ import {
 } from 'lucide-react';
 import {
   flows,
+  findNotes,
+  editAnswer,
   newNote,
   noteTitle,
   readNotes,
@@ -39,10 +42,11 @@ import {
   type Kind,
   type Note,
   type Question,
+  type NoteFilter,
 } from '@/lib/notebook';
 import { useDictation } from '@/lib/use-dictation';
 import { CareerStudio, DraftPanel, StarView } from '@/components/career-studio';
-import type { CareerContext } from '@/lib/career';
+import { EMPTY_CONTEXT, type CareerContext } from '@/lib/career';
 
 const ORIGIN = 'https://deep-note-second-brain.vudrkd116.chatgpt.site';
 const date = (v: string) =>
@@ -54,6 +58,12 @@ export default function Home() {
     [storageError, setStorageError] = useState(''),
     [saved, setSaved] = useState(false);
   const [applicationContext, setApplicationContext] = useState<CareerContext>();
+  const [supportContext, setSupportContext] =
+    useState<CareerContext>(EMPTY_CONTEXT);
+  const [homeTab, setHomeTab] = useState<'record' | 'library'>('record');
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<NoteFilter>('all');
+  const [localOnly, setLocalOnly] = useState(false);
   const [view, setView] = useState<'home' | 'interview' | 'result' | 'career'>(
       'home',
     ),
@@ -74,7 +84,7 @@ export default function Home() {
     [newTranscript, setNewTranscript] = useState(false),
     [sample, setSample] = useState(false),
     [dark, setDark] = useState(false);
-  const pending = useRef<Kind>('project'),
+  const pending = useRef<Kind | null>('project'),
     run = useRef(0),
     transcript = useRef<HTMLTextAreaElement | null>(null),
     follow = useRef(true),
@@ -114,6 +124,9 @@ export default function Home() {
         setNotes(readNotes(localStorage.getItem(STORAGE_KEY)));
         setConsent(
           localStorage.getItem('deep-note-gemini-consent-v2') === 'accepted',
+        );
+        setLocalOnly(
+          localStorage.getItem('deep-note-gemini-consent-v2') === 'local',
         );
         setDark(localStorage.getItem('deep-note-theme') === 'dark');
         loaded.current = true;
@@ -197,6 +210,20 @@ export default function Home() {
     },
     [],
   );
+  useEffect(() => {
+    if (!ready) return;
+    const frame = requestAnimationFrame(() => {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      const heading = Array.from(
+        document.querySelectorAll<HTMLElement>('.app-shell h1'),
+      ).find((el) => el.getClientRects().length > 0);
+      if (heading) {
+        heading.tabIndex = -1;
+        heading.focus({ preventScroll: true });
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [view, homeTab, activeId, ready]);
   function home() {
     voice.stop();
     abort.current?.abort();
@@ -205,6 +232,10 @@ export default function Home() {
     setView('home');
     setActiveId(null);
     setNotice('');
+  }
+  function library() {
+    home();
+    setHomeTab('library');
   }
   function open(n: Note) {
     setApplicationContext(undefined);
@@ -221,7 +252,7 @@ export default function Home() {
   }
   function begin(k: Kind) {
     pending.current = k;
-    if (!consent) {
+    if (!consent && !localOnly) {
       setConsentOpen(true);
       return;
     }
@@ -232,15 +263,20 @@ export default function Home() {
     setNotes((v) => [n, ...v]);
     open(n);
   }
-  function accept() {
+  function accept(useAI = true) {
     try {
-      localStorage.setItem('deep-note-gemini-consent-v2', 'accepted');
+      localStorage.setItem(
+        'deep-note-gemini-consent-v2',
+        useAI ? 'accepted' : 'local',
+      );
     } catch {}
-    setConsent(true);
+    setConsent(useAI);
+    setLocalOnly(!useAI);
     setConsentOpen(false);
-    create(pending.current);
+    if (pending.current) create(pending.current);
   }
   async function callAI(n: Note, mode: 'question' | 'summary') {
+    if (!consent) throw Error('local-only');
     const controller = new AbortController();
     abort.current = controller;
     const timeout = setTimeout(() => controller.abort(), 20000);
@@ -288,6 +324,13 @@ export default function Home() {
           : x,
       ),
     );
+    if (!consent) {
+      setBusy(false);
+      setNotice(
+        'AI에 보내지 않고 원문으로 기록했어요. 언제든 수정하고 파일로 받을 수 있어요.',
+      );
+      return;
+    }
     try {
       const result = await callAI(n, 'summary');
       if (id !== run.current) return;
@@ -388,17 +431,26 @@ export default function Home() {
     if (!note || editIndex === null) return;
     const i = editIndex;
     voice.stop();
-    updateNote({
-      answers: note.answers.slice(0, i),
-      questions: note.questions.slice(0, i + 1),
-      text: editText,
-      complete: false,
-      synthesis: undefined,
-    });
+    updateNote(editAnswer(note, i, editText));
     setEditIndex(null);
-    setView('interview');
-    setNotice('바뀐 답변을 바탕으로 이 지점부터 다시 이어가요.');
+    setNotice(
+      '답변을 수정했어요. 뒤의 질문·답변과 작성 중인 내용도 그대로 남아 있어요.',
+    );
   }
+  function downloadAll() {
+    const url = URL.createObjectURL(
+      new Blob([notes.map(toMarkdown).join('\n\n---\n\n')], {
+        type: 'text/markdown;charset=utf-8',
+      }),
+    );
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Deep-Note-전체기록-${new Date().toISOString().slice(0, 10)}.md`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  const drafts = findNotes(notes, '', 'draft');
+  const filteredNotes = findNotes(notes, query, filter);
   const synthesis = note
     ? verifiedSynthesis(note.synthesis, note.answers)
     : undefined;
@@ -433,21 +485,44 @@ export default function Home() {
             </button>
           </div>
         </header>
+        {ready && (view === 'home' || view === 'career') && (
+          <nav className="workspace-nav" aria-label="경험 작업 공간">
+            <button
+              aria-current={
+                view === 'home' && homeTab === 'record' ? 'page' : undefined
+              }
+              onClick={() => {
+                home();
+                setHomeTab('record');
+              }}
+            >
+              <Plus size={18} aria-hidden="true" /> 경험 기록
+            </button>
+            <button
+              aria-current={
+                view === 'home' && homeTab === 'library' ? 'page' : undefined
+              }
+              onClick={() => {
+                home();
+                setHomeTab('library');
+              }}
+            >
+              <BookOpen size={18} aria-hidden="true" /> 내 노트{' '}
+              <span>{notes.length}</span>
+            </button>
+            <button
+              aria-current={view === 'career' ? 'page' : undefined}
+              onClick={() => setView('career')}
+            >
+              <FolderOpen size={18} aria-hidden="true" /> 지원 준비
+            </button>
+          </nav>
+        )}
         {storageError && (
           <div className="notice error" role="alert">
             <p>{storageError}</p>
             {note && (
-              <button
-                className="text-button"
-                onClick={() =>
-                  download({
-                    ...note,
-                    answers: note.text.trim()
-                      ? [...note.answers, note.text]
-                      : note.answers,
-                  })
-                }
-              >
+              <button className="text-button" onClick={() => download(note)}>
                 현재 원문 파일로 받기
               </button>
             )}
@@ -458,6 +533,8 @@ export default function Home() {
         ) : view === 'career' ? (
           <CareerStudio
             notes={notes}
+            initialContext={supportContext}
+            onContextChange={setSupportContext}
             onBack={home}
             onChoose={(n, context) => {
               open(n);
@@ -466,18 +543,12 @@ export default function Home() {
           />
         ) : view === 'home' ? (
           <section className="home screen-enter">
-            <div className="home-heading">
+            <div className="home-heading" hidden={homeTab !== 'record'}>
               <div>
-                <span className="eyebrow">MY EXPERIENCE NOTEBOOK</span>
-                <h1>
-                  작은 경험도,
-                  <br />
-                  나를 설명하는 이야기.
-                </h1>
+                <span className="eyebrow">나를 발견하는 기록</span>
+                <h1>오늘의 경험을 꺼내볼까요?</h1>
                 <p>
-                  몽글과 질문 다섯 번.
-                  <br />
-                  그때의 선택과 이유를 꺼내봐요.
+                  작은 장면부터 시작해요. 질문을 따라 내 선택과 생각을 남겨요.
                 </p>
               </div>
               <img
@@ -488,44 +559,46 @@ export default function Home() {
               />
             </div>
             {notes.some((n) => !n.complete) && (
-              <section className="resume-section">
-                <h2>마저 꺼내볼 이야기</h2>
-                {notes
-                  .filter((n) => !n.complete)
-                  .map((n) => (
+              <section className="resume-section" hidden={homeTab !== 'record'}>
+                <div className="section-heading">
+                  <h2>이어서 기록하기</h2>
+                  {drafts.length > 1 && (
                     <button
-                      className="resume-card"
-                      onClick={() => open(n)}
-                      key={n.id}
+                      className="text-button"
+                      onClick={() => {
+                        setFilter('draft');
+                        library();
+                      }}
                     >
-                      <span className="resume-icon">
-                        <BookOpen size={22} />
-                      </span>
-                      <span>
-                        <strong>{noteTitle(n)}</strong>
-                        <small>
-                          {n.answers.length}개 답변 · {date(n.updated)}
-                        </small>
-                      </span>
-                      <ArrowRight size={20} />
+                      작성 중 {drafts.length}개 보기 <ArrowRight size={16} />
                     </button>
-                  ))}
+                  )}
+                </div>
+                {drafts.slice(0, 1).map((n) => (
+                  <button
+                    className="resume-card"
+                    onClick={() => open(n)}
+                    key={n.id}
+                  >
+                    <span className="resume-icon">
+                      <BookOpen size={22} />
+                    </span>
+                    <span>
+                      <strong>{noteTitle(n)}</strong>
+                      <small>
+                        {n.answers.length}/5개 답변 · {date(n.updated)} 수정
+                      </small>
+                    </span>
+                    <ArrowRight size={20} />
+                  </button>
+                ))}
               </section>
             )}
-            <section className="start-section">
+            <section className="start-section" hidden={homeTab !== 'record'}>
               <div className="section-heading">
-                <h2>오늘은 어떤 경험인가요?</h2>
+                <h2>어떤 이야기부터 꺼낼까요?</h2>
                 <span>말하기 · 직접 쓰기</span>
               </div>
-              <label className="role-field">
-                준비하는 직무 <span>선택</span>
-                <input
-                  value={role}
-                  onChange={(e) => setRole(e.target.value)}
-                  maxLength={100}
-                  placeholder="예: 서비스 기획, 게임 기획, 개발"
-                />
-              </label>
               <div className="topic-grid">
                 {topics.map((t, i) => {
                   const Icon = [FolderOpen, BookOpen, Lightbulb, Sparkles][i];
@@ -535,72 +608,163 @@ export default function Home() {
                       key={t.kind}
                       onClick={() => begin(t.kind)}
                     >
-                      <Icon size={23} />
+                      <Icon size={23} aria-hidden="true" />
                       <strong>{t.title}</strong>
                       <span>{t.description}</span>
-                      <ArrowRight className="topic-arrow" size={18} />
+                      <ArrowRight
+                        className="topic-arrow"
+                        size={18}
+                        aria-hidden="true"
+                      />
                     </button>
                   );
                 })}
               </div>
+              <details className="role-options">
+                <summary>
+                  직무에 맞춰 질문받기{' '}
+                  <span className="optional-label">선택</span>
+                </summary>
+                <label className="role-field">
+                  <span className="role-label">
+                    준비하는 직무 <span className="optional-label">선택</span>
+                  </span>
+                  <input
+                    value={role}
+                    onChange={(e) => setRole(e.target.value)}
+                    maxLength={100}
+                    placeholder="예: 서비스 기획, 게임 기획, 개발"
+                  />
+                </label>
+              </details>
               <button className="text-button" onClick={() => setSample(true)}>
-                어떤 기록이 만들어지나요? <ArrowRight size={16} />
+                완성된 기록 예시 보기 <ArrowRight size={16} />
               </button>
             </section>
             <button
+              hidden={homeTab !== 'record' || !notes.some((n) => n.complete)}
               className="application-entry"
               onClick={() => setView('career')}
             >
               <span>
-                <strong>공고·문항에 맞는 경험 찾기</strong>
-                <small>내 행동의 근거로 지원할 이야기를 골라요.</small>
+                <strong>기록한 경험, 지원서에 활용하기</strong>
+                <small>공고·문항에 맞는 소재를 찾아요.</small>
               </span>
               <ArrowRight size={22} />
             </button>
-            <section className="library">
+            <section className="library" hidden={homeTab !== 'library'}>
               <div className="section-heading">
-                <h2>
-                  나의 경험 노트{' '}
-                  <span>{notes.filter((n) => n.complete).length}</span>
-                </h2>
+                <h1>
+                  나의 경험 노트 <span>{notes.length}</span>
+                </h1>
                 <span>이 브라우저에만 보관</span>
               </div>
-              {!notes.some((n) => n.complete) ? (
+              {notes.length > 0 && (
+                <>
+                  <label className="note-search">
+                    <Search size={20} aria-hidden="true" />
+                    <span className="sr-only">노트 검색</span>
+                    <input
+                      type="search"
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      placeholder="제목, 원문, 태그로 검색"
+                    />
+                  </label>
+                  <fieldset className="library-filters" aria-label="기록 상태">
+                    {(
+                      [
+                        ['all', '전체'],
+                        ['draft', '작성 중'],
+                        ['complete', '완성'],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <button
+                        key={value}
+                        aria-pressed={filter === value}
+                        onClick={() => setFilter(value)}
+                      >
+                        {label}{' '}
+                        <span>
+                          {value === 'all'
+                            ? notes.length
+                            : value === 'draft'
+                              ? drafts.length
+                              : notes.length - drafts.length}
+                        </span>
+                      </button>
+                    ))}
+                  </fieldset>
+                  <output className="library-count">
+                    {filteredNotes.length}개 기록 · 최근 수정 순
+                  </output>
+                </>
+              )}
+              {!notes.length ? (
                 <div className="empty-note">
                   <BookOpen size={25} />
                   <p>첫 이야기를 남기면 여기에 모여요.</p>
                   <small>멋진 성과가 없어도 괜찮아요. 고민도 기록이에요.</small>
+                  <button
+                    className="primary"
+                    onClick={() => setHomeTab('record')}
+                  >
+                    <Plus size={18} aria-hidden="true" /> 첫 경험 기록하기
+                  </button>
+                </div>
+              ) : !filteredNotes.length ? (
+                <div className="empty-note">
+                  <Search size={25} />
+                  <p>조건에 맞는 기록이 없어요.</p>
+                  <button
+                    className="text-button"
+                    onClick={() => {
+                      setQuery('');
+                      setFilter('all');
+                    }}
+                  >
+                    모든 기록 보기
+                  </button>
                 </div>
               ) : (
-                notes
-                  .filter((n) => n.complete)
-                  .map((n) => (
-                    <article className="library-card" key={n.id}>
-                      <button onClick={() => open(n)}>
-                        <span className="note-meta">
-                          {date(n.created)} ·{' '}
-                          {topics.find((t) => t.kind === n.kind)?.title}
-                        </span>
-                        <h3>{noteTitle(n)}</h3>
-                        <p>
-                          {n.synthesis ? 'AI 정리 초안과 원문' : '답변 원문'} ·{' '}
-                          {n.answers.length}개 답변
-                        </p>
-                        <div className="chips">
-                          {n.tags.map((t) => (
-                            <span key={t}>#{t}</span>
-                          ))}
-                        </div>
-                      </button>
-                      <button
-                        className="icon-button"
-                        aria-label={`${noteTitle(n)} 삭제`}
-                        onClick={() => setDeleteId(n.id)}
-                      >
-                        <Trash2 size={18} />
-                      </button>
-                    </article>
-                  ))
+                filteredNotes.map((n) => (
+                  <article className="library-card" key={n.id}>
+                    <button onClick={() => open(n)}>
+                      <span className="note-meta">
+                        <span
+                          className={`note-state ${n.complete ? '' : 'draft'}`}
+                        >
+                          {n.complete ? '완성' : '작성 중'}
+                        </span>{' '}
+                        {date(n.updated)} ·{' '}
+                        {topics.find((t) => t.kind === n.kind)?.title}
+                      </span>
+                      <h3>{noteTitle(n)}</h3>
+                      <p>
+                        {!n.complete
+                          ? '이어서 기록하기'
+                          : n.career
+                            ? '지원서 초안 준비됨'
+                            : n.synthesis
+                              ? 'AI 초안 · 원문 확인 가능'
+                              : '답변 원문'}{' '}
+                        · {n.answers.length}개 답변
+                      </p>
+                      <div className="chips">
+                        {n.tags.map((t) => (
+                          <span key={t}>#{t}</span>
+                        ))}
+                      </div>
+                    </button>
+                    <button
+                      className="icon-button"
+                      aria-label={`${noteTitle(n)} 삭제`}
+                      onClick={() => setDeleteId(n.id)}
+                    >
+                      <Trash2 size={18} />
+                    </button>
+                  </article>
+                ))
               )}
             </section>
             <footer>내 경험은 기기에, 꺼낸 이야기는 나의 자산으로.</footer>
@@ -612,12 +776,16 @@ export default function Home() {
                 <ArrowLeft size={17} /> 저장하고 나가기
               </button>
               <span aria-live="polite">
-                {saved ? '기기에 저장됨' : '저장 중…'}
+                {storageError
+                  ? '저장 확인 필요'
+                  : saved
+                    ? '기기에 저장됨'
+                    : '저장 중…'}
               </span>
             </div>
             <div className="progress-row">
               <span>
-                QUESTION <b>{String(step + 1).padStart(2, '0')}</b> / 05
+                질문 <b>{String(step + 1).padStart(2, '0')}</b> / 05
               </span>
               <div
                 className="progress-track"
@@ -666,7 +834,9 @@ export default function Home() {
             </div>
             {fallback && (
               <p className="notice" aria-live="polite">
-                지금은 준비된 질문으로 이어가요. 네 답변은 그대로 기록돼요.
+                {consent
+                  ? 'AI에 연결하지 못해 준비된 질문으로 이어가요. 답변은 그대로 기록돼요.'
+                  : 'AI 전송 없이 준비된 질문으로 기록하고 있어요.'}
               </p>
             )}
             <div
@@ -684,6 +854,8 @@ export default function Home() {
               </div>
               <textarea
                 id="answer"
+                aria-describedby="answer-length"
+                aria-invalid={note.text.length > 12000}
                 ref={transcript}
                 value={note.text}
                 disabled={busy}
@@ -700,7 +872,14 @@ export default function Home() {
                 placeholder="그때 무슨 일이 있었는지 편하게 적거나 말해줘. 완성된 문장이 아니어도 괜찮아."
               />
               <div className="answer-bottom">
-                <span>{note.text.length.toLocaleString()} / 12,000자</span>
+                <span
+                  id="answer-length"
+                  className={note.text.length > 12000 ? 'field-error' : ''}
+                >
+                  {note.text.length > 12000
+                    ? `${(note.text.length - 12000).toLocaleString()}자 줄이면 다음으로 넘어갈 수 있어요`
+                    : `${note.text.length.toLocaleString()} / 12,000자`}
+                </span>
                 <button
                   className={`mic-button ${voice.status !== 'idle' ? 'recording' : ''}`}
                   disabled={busy}
@@ -750,7 +929,7 @@ export default function Home() {
                     : '이 답변 남기고 다음'}
                 {!busy && <ArrowRight size={19} />}
               </button>
-              {step > 0 && (
+              {(step > 0 || note.text.trim()) && (
                 <button
                   className="text-button"
                   disabled={busy || note.text.length > 12000}
@@ -776,7 +955,7 @@ export default function Home() {
                         setEditText(a);
                       }}
                     >
-                      이 답변부터 다시 이어가기
+                      이 답변 수정
                     </button>
                   </div>
                 ))}
@@ -786,22 +965,22 @@ export default function Home() {
         ) : note ? (
           <section className="result screen-enter">
             <div className="session-top">
-              <button className="text-button" onClick={home}>
+              <button className="text-button" onClick={library}>
                 <ArrowLeft size={17} /> 내 노트
               </button>
               <span aria-live="polite">
-                {saved ? '기기에 저장됨' : '저장 중…'}
+                {storageError
+                  ? '저장 확인 필요'
+                  : saved
+                    ? '기기에 저장됨'
+                    : '저장 중…'}
               </span>
             </div>
             <div className="result-heading">
               <span className="eyebrow">
                 <Check size={16} /> 경험을 꺼냈어요
               </span>
-              <h1>
-                이제, 나를 설명하는
-                <br />
-                재료가 생겼어요.
-              </h1>
+              <h1>내 말에서 찾은 경험의 실마리</h1>
               <p>정답처럼 외우기보다, 내 말이 맞는지 확인해봐요.</p>
             </div>
             <label className="title-field">
@@ -887,6 +1066,18 @@ export default function Home() {
                 <p className="small">
                   AI 없이도 원문 편집·연결·내보내기는 사용할 수 있어요.
                 </p>
+                {consent && (
+                  <button
+                    className="secondary"
+                    disabled={
+                      !note.answers.some((a) => a.trim()) ||
+                      note.answers.some((a) => a.length > 12000)
+                    }
+                    onClick={() => void finishRecord(note)}
+                  >
+                    <Sparkles size={18} /> AI 정리 다시 만들기
+                  </button>
+                )}
               </section>
             )}
             {notice && (
@@ -895,31 +1086,43 @@ export default function Home() {
               </p>
             )}
             {!busy && (
-              <DraftPanel
-                key={note.id}
-                note={note}
-                initialContext={applicationContext}
-                onSave={(career) => {
-                  const current = notesRef.current.find(
-                    (n) => n.id === note.id,
-                  );
-                  if (
-                    !current ||
-                    JSON.stringify(current.answers) !== career.sourceKey
-                  )
-                    return false;
-                  setSaved(false);
-                  setNotes((prev) =>
-                    prev.map((n) =>
-                      n.id === note.id &&
-                      JSON.stringify(n.answers) === career.sourceKey
-                        ? { ...n, career, updated: new Date().toISOString() }
-                        : n,
-                    ),
-                  );
-                  return true;
-                }}
-              />
+              <details
+                className="application-disclosure"
+                open={!!applicationContext || !!note.career}
+              >
+                <summary>
+                  <span>
+                    <strong>이 경험을 지원서에 활용하기</strong>
+                    <small>필요할 때 면접 답변·자소서 초안으로 다듬어요.</small>
+                  </span>
+                  <ChevronDown size={20} />
+                </summary>
+                <DraftPanel
+                  key={note.id}
+                  note={note}
+                  initialContext={applicationContext}
+                  onSave={(career) => {
+                    const current = notesRef.current.find(
+                      (n) => n.id === note.id,
+                    );
+                    if (
+                      !current ||
+                      JSON.stringify(current.answers) !== career.sourceKey
+                    )
+                      return false;
+                    setSaved(false);
+                    setNotes((prev) =>
+                      prev.map((n) =>
+                        n.id === note.id &&
+                        JSON.stringify(n.answers) === career.sourceKey
+                          ? { ...n, career, updated: new Date().toISOString() }
+                          : n,
+                      ),
+                    );
+                    return true;
+                  }}
+                />
+              </details>
             )}
             <section className="originals">
               <div className="section-heading">
@@ -1012,7 +1215,7 @@ export default function Home() {
             <section className="export-card">
               <div>
                 <Download size={26} />
-                <h2>지원서에 옮길 이야기로.</h2>
+                <h2>내 기록, 파일로 간직하기</h2>
                 <p>
                   원문과 정리 초안을 한 파일에.
                   <br />
@@ -1060,6 +1263,20 @@ export default function Home() {
             >
               {dark ? '밝은 화면으로 바꾸기' : '어두운 화면으로 바꾸기'}
             </button>
+            <button
+              className="secondary"
+              onClick={() => {
+                abort.current?.abort();
+                run.current++;
+                setBusy(false);
+                setSettings(false);
+                pending.current = null;
+                setConsentOpen(true);
+              }}
+            >
+              기록 방식 변경 ·{' '}
+              {consent ? 'AI 질문 사용 중' : 'AI 전송 없이 기록'}
+            </button>
             <p>
               서버에는 답변 원문을 저장하지 않지만, 맞춤 질문과 정리 초안을 위해
               Gemini로 전송해요. 무료 API 입력은 Google 제품 개선에 사용될 수
@@ -1071,6 +1288,13 @@ export default function Home() {
               중요한 기록은 .md로 내려받아 보관해주세요.
             </p>
             <p>AI 한도가 소진되면 준비된 질문과 원문 기록으로 이어가요.</p>
+            <button
+              className="secondary"
+              disabled={!notes.length}
+              onClick={downloadAll}
+            >
+              <Download size={17} /> 전체 기록 받기 · {notes.length}개
+            </button>
             <button
               className="secondary"
               onClick={() => {
@@ -1097,12 +1321,17 @@ export default function Home() {
               회사 기밀은 빼고 말해주세요. 앱 서버에는 답변 원문을 저장하지
               않아요.
             </p>
-            <button className="primary" onClick={accept}>
-              동의하고 시작하기
+            <button className="primary" onClick={() => accept(true)}>
+              동의하고 AI 질문 사용하기
             </button>
-            <button className="secondary" onClick={() => setConsentOpen(false)}>
-              돌아가기
+            <button className="secondary" onClick={() => accept(false)}>
+              AI 전송 없이 기록하기
             </button>
+            <p className="small">
+              AI 없이도 준비된 질문, 원문 저장, 파일 내보내기를 사용할 수
+              있어요. 말로 입력할 때는 기기·브라우저의 음성 인식 서비스가 사용될
+              수 있어요.
+            </p>
           </DialogContent>
         </Dialog>
         <Dialog
@@ -1196,10 +1425,10 @@ export default function Home() {
           }}
         >
           <DialogContent className="note-dialog">
-            <DialogTitle>이 답변부터 다시 이어갈까요?</DialogTitle>
+            <DialogTitle>이 답변 수정하기</DialogTitle>
             <DialogDescription>
-              이 답변 이후의 질문과 답변은 현재 기록에서 제거돼요. 바뀐 맥락으로
-              다시 질문하므로 AI 호출이 추가될 수 있어요.
+              다른 답변과 작성 중인 내용은 그대로 남아요. 다음 AI 질문에는
+              수정한 내용을 반영해요.
             </DialogDescription>
             <textarea
               value={editText}
@@ -1220,7 +1449,7 @@ export default function Home() {
               disabled={!editText.trim()}
               onClick={applyEdit}
             >
-              수정하고 다시 이어가기
+              수정 내용 저장
             </button>
             <button className="text-button" onClick={() => setEditIndex(null)}>
               취소

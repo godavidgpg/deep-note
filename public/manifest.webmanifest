@@ -4,10 +4,10 @@
   "description": "대화를 통해 경험과 고민을 다각도로 기록합니다.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f7f5ef",
-  "theme_color": "#f7f5ef",
+  "background_color": "#f4f7f8",
+  "theme_color": "#f4f7f8",
   "lang": "ko",
-  "orientation": "portrait",
+  "orientation": "any",
   "categories": ["productivity", "lifestyle"],
   "icons": [
     {
