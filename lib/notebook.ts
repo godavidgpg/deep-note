@@ -30,6 +30,7 @@ export type Note = {
   synthesis?: Synthesis;
   career?: SavedDraft;
   tags: string[];
+  reviewedKey?: string;
 };
 export const STORAGE_KEY = 'deep-note-notebook-v1';
 export const topics = [
@@ -143,10 +144,10 @@ export function isNote(value: unknown): value is Note {
     typeof n.text === 'string' &&
     typeof n.complete === 'boolean' &&
     Array.isArray(n.answers) &&
-    n.answers.length <= 5 &&
+    n.answers.length <= 8 &&
     n.answers.every((a) => typeof a === 'string') &&
     Array.isArray(n.questions) &&
-    n.questions.length <= 5 &&
+    n.questions.length <= 8 &&
     n.questions.every(
       (q) => q && typeof q.text === 'string' && typeof q.lens === 'string',
     ) &&
@@ -170,6 +171,40 @@ export function noteTitle(n: Note) {
   );
 }
 export type NoteFilter = 'all' | 'draft' | 'complete';
+export function reviewKey(n: Note): string {
+  return JSON.stringify({
+    answers: n.answers,
+    synthesis: verifiedSynthesis(n.synthesis, n.answers) ?? null,
+  });
+}
+export function isReviewed(n: Note): boolean {
+  return !!n.reviewedKey && n.reviewedKey === reviewKey(n);
+}
+export function addFollowUp(n: Note, question: string, answer: string): Note {
+  if (
+    !n.complete ||
+    n.text.trim() ||
+    !question.trim() ||
+    !answer.trim() ||
+    n.answers.length >= 8 ||
+    question.length > 500 ||
+    answer.length > 12000 ||
+    n.answers.join('').length + answer.trim().length > 60000
+  )
+    return n;
+  return {
+    ...n,
+    questions: [
+      ...n.questions.slice(0, n.answers.length),
+      { lens: '추가로 확인한 이야기', text: question.trim() },
+    ],
+    answers: [...n.answers, answer.trim()],
+    synthesis: undefined,
+    career: undefined,
+    reviewedKey: undefined,
+    updated: new Date().toISOString(),
+  };
+}
 export function findNotes(
   notes: Note[],
   query = '',
@@ -213,6 +248,7 @@ export function editAnswer(n: Note, index: number, text: string): Note {
     answers: n.answers.map((a, i) => (i === index ? text : a)),
     synthesis: undefined,
     career: undefined,
+    reviewedKey: undefined,
     updated: new Date().toISOString(),
   };
 }
@@ -256,7 +292,9 @@ export function verifiedSynthesis(
   };
 }
 export function toMarkdown(n: Note): string {
-  const original = recordMarkdown(n);
+  const original =
+    recordMarkdown(n) +
+    `\n검토 상태: ${isReviewed(n) ? '본인이 원문과 내용을 확인함' : '검토 전'}\n`;
   if (!n.text.trim()) return original;
   const q = n.questions[n.answers.length];
   return `${original}\n## 작성 중인 답변 — 아직 제출하지 않음\n\n질문: ${q?.text || '자유 기록'}\n\n${n.text}\n`;

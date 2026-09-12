@@ -27,6 +27,51 @@ const lib = await import(
   `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`
 );
 const { newNote, readNotes, verifiedSynthesis, toMarkdown } = lib;
+
+test('review becomes stale when the source or interpretation changes', () => {
+  const n = {
+    ...newNote('project', ''),
+    answers: ['알림을 뺐어.'],
+    complete: true,
+  };
+  n.reviewedKey = lib.reviewKey(n);
+  assert.equal(lib.isReviewed(n), true);
+  assert.equal(lib.isReviewed({ ...n, answers: ['일정을 줄였어.'] }), false);
+  assert.equal(
+    lib.isReviewed({
+      ...n,
+      synthesis: {
+        headline: '범위 조정',
+        insights: [{ label: '선택', quote: '알림을 뺐어.', answerIndex: 0 }],
+        gaps: [],
+        nextQuestion: '왜?',
+      },
+    }),
+    false,
+  );
+});
+
+test('follow-up preserves original answers and invalidates derived work', () => {
+  const n = {
+    ...newNote('project', ''),
+    answers: ['알림을 뺐어.'],
+    complete: true,
+    career: { essay: 'old' },
+  };
+  n.reviewedKey = lib.reviewKey(n);
+  const revised = lib.addFollowUp(n, '왜 제외했어?', '  일정이 이틀 남았어.  ');
+  assert.deepEqual(revised.answers, ['알림을 뺐어.', '일정이 이틀 남았어.']);
+  assert.equal(revised.questions[1].text, '왜 제외했어?');
+  assert.equal(revised.career, undefined);
+  assert.equal(revised.reviewedKey, undefined);
+  assert.equal(revised.complete, true);
+  assert.deepEqual(n.answers, ['알림을 뺐어.']);
+  assert.equal(lib.addFollowUp(n, '왜?', ''), n);
+  const full = { ...n, answers: Array(8).fill('답변') };
+  assert.equal(lib.addFollowUp(full, '왜?', '추가'), full);
+  const pending = { ...n, text: '아직 작성 중' };
+  assert.equal(lib.addFollowUp(pending, '왜?', '추가'), pending);
+});
 test('unfinished answer and its question survive Markdown export', () => {
   const n = newNote('idea', '');
   n.text = '아직 정리하지 않은 이야기\n두 번째 줄';
@@ -472,6 +517,21 @@ test('API validates input, daily cap, structured questions and summary with mock
     );
     assert.equal(parsed.status, 200);
     assert.equal((await parsed.json()).result.required, '문서 작성 경험');
+    globalThis.__notebookEnv.GEMINI_API_KEY = '';
+    const beforeUnavailable = calls;
+    assert.equal((await POST(request(input))).status, 503);
+    assert.equal(calls, beforeUnavailable);
+    globalThis.__notebookEnv.GEMINI_API_KEY = 'synthetic-only';
+    globalThis.fetch = async () => {
+      throw new DOMException('synthetic timeout', 'TimeoutError');
+    };
+    const timedOut = await POST(request(input));
+    assert.equal(timedOut.status, 504);
+    assert.equal((await timedOut.json()).code, 'AI_TIMEOUT');
+    globalThis.__notebookEnv.DB.prepare = () => {
+      throw new Error('synthetic database error');
+    };
+    assert.equal((await POST(request(input))).status, 503);
   } finally {
     globalThis.fetch = savedFetch;
     delete globalThis.__notebookEnv;

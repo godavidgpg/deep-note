@@ -73,7 +73,7 @@ export function ContextFields({
     setPreview(undefined);
     const ctl = new AbortController();
     controller.current = ctl;
-    const timeout = setTimeout(() => ctl.abort(), 30000);
+    const timeout = setTimeout(() => ctl.abort(), 45000);
     try {
       const response = await fetch(
         `${Capacitor.isNativePlatform() ? 'https://deep-note-second-brain.vudrkd116.chatgpt.site' : ''}/api/interview`,

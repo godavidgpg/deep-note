@@ -32,6 +32,9 @@ import {
   flows,
   findNotes,
   editAnswer,
+  addFollowUp,
+  isReviewed,
+  reviewKey,
   newNote,
   noteTitle,
   readNotes,
@@ -47,6 +50,8 @@ import {
 import { useDictation } from '@/lib/use-dictation';
 import { CareerStudio, DraftPanel, StarView } from '@/components/career-studio';
 import { EMPTY_CONTEXT, type CareerContext } from '@/lib/career';
+import { ExperienceDemo } from '@/components/experience-demo';
+import { EvidenceReview } from '@/components/evidence-review';
 
 const ORIGIN = 'https://deep-note-second-brain.vudrkd116.chatgpt.site';
 const date = (v: string) =>
@@ -106,7 +111,9 @@ export default function Home() {
           ? {
               ...n,
               ...patch,
-              ...(patch.answers ? { career: undefined } : {}),
+              ...(patch.answers
+                ? { career: undefined, reviewedKey: undefined }
+                : {}),
               updated: new Date().toISOString(),
             }
           : n,
@@ -279,7 +286,10 @@ export default function Home() {
     if (!consent) throw Error('local-only');
     const controller = new AbortController();
     abort.current = controller;
-    const timeout = setTimeout(() => controller.abort(), 20000);
+    const timeout = setTimeout(
+      () => controller.abort(),
+      mode === 'summary' ? 45000 : 30000,
+    );
     try {
       const response = await fetch(
         `${Capacitor.isNativePlatform() ? ORIGIN : ''}/api/interview`,
@@ -298,7 +308,15 @@ export default function Home() {
           }),
         },
       );
-      if (!response.ok) throw Error();
+      if (!response.ok) {
+        const failure = (await response.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        throw Error(
+          failure?.error ||
+            'AI에 연결하지 못했어요. 원문은 그대로 남아 있어요.',
+        );
+      }
       const data: unknown = await response.json();
       if (!data || typeof data !== 'object') throw Error();
       return data as Record<string, unknown>;
@@ -319,6 +337,7 @@ export default function Home() {
               complete: true,
               text: '',
               synthesis: undefined,
+              reviewedKey: undefined,
               updated: new Date().toISOString(),
             }
           : x,
@@ -337,10 +356,12 @@ export default function Home() {
       const synthesis = verifiedSynthesis(result.synthesis, n.answers);
       if (!synthesis) throw Error();
       setNotes((v) => v.map((x) => (x.id === n.id ? { ...x, synthesis } : x)));
-    } catch {
+    } catch (error) {
       if (id === run.current)
         setNotice(
-          'AI 정리를 만들지 못했어요. 답변 원문은 보존됐고 아래에서 직접 다듬을 수 있어요.',
+          error instanceof Error && error.name !== 'AbortError' && error.message
+            ? `${error.message} 아래에서 직접 다듬거나 정리를 다시 요청할 수 있어요.`
+            : 'AI 정리가 지연되고 있어요. 원문은 보존됐으며 아래에서 다시 요청할 수 있어요.',
         );
     } finally {
       if (id === run.current) setBusy(false);
@@ -374,8 +395,12 @@ export default function Home() {
         hint: typeof data.hint === 'string' ? data.hint : undefined,
       };
       if (id === run.current) setFallback(false);
-    } catch {
-      if (id === run.current) setFallback(true);
+    } catch (error) {
+      if (id === run.current) {
+        setFallback(true);
+        if (consent && error instanceof Error && error.name !== 'AbortError')
+          setNotice(error.message);
+      }
     }
     if (id !== run.current) return;
     setNotes((v) =>
@@ -535,7 +560,7 @@ export default function Home() {
             notes={notes}
             initialContext={supportContext}
             onContextChange={setSupportContext}
-            onBack={home}
+            onBack={library}
             onChoose={(n, context) => {
               open(n);
               setApplicationContext(context);
@@ -545,11 +570,19 @@ export default function Home() {
           <section className="home screen-enter">
             <div className="home-heading" hidden={homeTab !== 'record'}>
               <div>
-                <span className="eyebrow">나를 발견하는 기록</span>
-                <h1>오늘의 경험을 꺼내볼까요?</h1>
+                <span className="eyebrow">
+                  내 선택에 근거를 남기는 경험 노트
+                </span>
+                <h1>
+                  경험은 있는데,
+                  <br />
+                  설명할 말이 없을 때.
+                </h1>
                 <p>
-                  작은 장면부터 시작해요. 질문을 따라 내 선택과 생각을 남겨요.
+                  질문으로 당시의 판단을 꺼내고, 내 말이 연결된 경험 카드로
+                  남기세요.
                 </p>
+                <small>로그인 없이 시작 · 기록은 이 브라우저에 저장</small>
               </div>
               <img
                 src="/bear-guide.png"
@@ -558,6 +591,34 @@ export default function Home() {
                 height="112"
               />
             </div>
+            <div
+              className="journey-strip"
+              hidden={homeTab !== 'record'}
+              aria-label="사용 흐름"
+            >
+              <span>
+                <b>01</b> 장면 꺼내기
+              </span>
+              <ArrowRight size={16} aria-hidden="true" />
+              <span>
+                <b>02</b> 근거 확인
+              </span>
+              <ArrowRight size={16} aria-hidden="true" />
+              <span>
+                <b>03</b> 나를 설명하기
+              </span>
+            </div>
+            <button
+              className="demo-entry"
+              hidden={homeTab !== 'record'}
+              onClick={() => setSample(true)}
+            >
+              <span>
+                <strong>예시로 전체 흐름 체험하기</strong>
+                <small>작은 선택이 어떤 경험 카드가 되는지 살펴보세요.</small>
+              </span>
+              <ArrowRight size={20} />
+            </button>
             {notes.some((n) => !n.complete) && (
               <section className="resume-section" hidden={homeTab !== 'record'}>
                 <div className="section-heading">
@@ -746,7 +807,9 @@ export default function Home() {
                           : n.career
                             ? '지원서 초안 준비됨'
                             : n.synthesis
-                              ? 'AI 초안 · 원문 확인 가능'
+                              ? isReviewed(n)
+                                ? '내가 검토한 기록 · 원문 보관'
+                                : 'AI 초안 · 원문 검토 전'
                               : '답변 원문'}{' '}
                         · {n.answers.length}개 답변
                       </p>
@@ -1084,6 +1147,34 @@ export default function Home() {
               <p className="notice" aria-live="polite">
                 {notice}
               </p>
+            )}
+            {!busy && (
+              <EvidenceReview
+                key={`${note.id}-${note.answers.length}`}
+                note={note}
+                busy={busy}
+                onReview={() =>
+                  updateNote({
+                    reviewedKey: isReviewed(note) ? undefined : reviewKey(note),
+                  })
+                }
+                onFollowUp={(question, answer) => {
+                  const revised = addFollowUp(note, question, answer);
+                  if (revised === note) {
+                    setNotice('추가할 수 있는 답변 수나 길이를 확인해주세요.');
+                    return;
+                  }
+                  updateNote(revised);
+                  setNotice(
+                    '추가 답변을 저장했어요. 원문을 확인하거나 AI 정리를 다시 만들어보세요.',
+                  );
+                }}
+                onShowOriginal={(index) => {
+                  const el = document.getElementById(`answer-${index}`);
+                  if (el instanceof HTMLDetailsElement) el.open = true;
+                  el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }}
+              />
             )}
             {!busy && (
               <details
@@ -1458,20 +1549,16 @@ export default function Home() {
         </Dialog>
         <Dialog open={sample} onOpenChange={setSample}>
           <DialogContent className="note-dialog">
-            <DialogTitle>이런 기록을 함께 만들어요</DialogTitle>
+            <DialogTitle>작은 선택이 나를 설명하는 근거로</DialogTitle>
             <DialogDescription>
-              아래는 사용자의 실제 기록이 아닌 설명용 예시예요.
+              장면 → 질문 → 근거 카드의 흐름을 직접 살펴보세요.
             </DialogDescription>
-            <span className="eyebrow">내가 한 선택</span>
-            <blockquote>“시간이 부족해서 알림 기능을 뺐어.”</blockquote>
-            <p>→ 다음 질문: 알림을 제외할 때 중요하게 본 기준은 뭐였어?</p>
-            <p>
-              결과에는 내가 말한 근거와 더 확인할 부분이 따로 남아요. 말하지
-              않은 성과를 만들어 채우지 않아요.
-            </p>
-            <button className="primary" onClick={() => setSample(false)}>
-              내 경험 꺼내보기
-            </button>
+            <ExperienceDemo
+              onStart={() => {
+                setSample(false);
+                begin('project');
+              }}
+            />
           </DialogContent>
         </Dialog>
       </div>

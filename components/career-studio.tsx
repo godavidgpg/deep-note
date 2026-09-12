@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
-import { noteTitle, type Note } from '@/lib/notebook';
+import { isReviewed, noteTitle, type Note } from '@/lib/notebook';
 import {
   EMPTY_CONTEXT,
   STAR_KEYS,
@@ -50,12 +50,15 @@ async function generate(
       }),
     },
   );
-  if (!response.ok)
+  if (!response.ok) {
+    const failure = (await response.json().catch(() => null)) as {
+      error?: string;
+    } | null;
     throw Error(
-      response.status === 429
-        ? '오늘의 공용 AI 한도를 모두 사용했어요. 원문·기존 초안은 그대로 사용할 수 있어요.'
-        : '생성하지 못했어요. 원문은 그대로 남아 있어요. 잠시 후 직접 다시 시도해주세요.',
+      failure?.error ||
+        '생성하지 못했어요. 원문은 그대로 남아 있어요. 잠시 후 다시 시도해주세요.',
     );
+  }
   const data = (await response.json()) as { result?: unknown };
   return data.result;
 }
@@ -119,7 +122,7 @@ export function DraftPanel({
     setNotice('');
     const ctl = new AbortController();
     controller.current = ctl;
-    const timeout = setTimeout(() => ctl.abort(), 30000);
+    const timeout = setTimeout(() => ctl.abort(), 45000);
     try {
       const result = verifyDraft(
         await generate('draft', [note], context, ctl.signal),
@@ -378,7 +381,7 @@ export function CareerStudio({
     setResult(undefined);
     const controller = new AbortController();
     ctl.current = controller;
-    const timer = setTimeout(() => controller.abort(), 25000);
+    const timer = setTimeout(() => controller.abort(), 45000);
     try {
       const value = verifyMatches(
         await generate('match', chosen, context, controller.signal),
@@ -451,6 +454,7 @@ export function CareerStudio({
               <span>
                 <strong>{noteTitle(n)}</strong>
                 <small>
+                  {isReviewed(n) ? '내가 검토한 기록' : '원문 검토 전'} ·{' '}
                   {n.answers.length}개 답변 ·{' '}
                   {n.answers.join('').length.toLocaleString()}자
                 </small>

@@ -263,7 +263,7 @@ export function prepareCareer(value: unknown): CareerTask | undefined {
       !short(n.title, 200) ||
       !Array.isArray(n.answers) ||
       n.answers.length < 1 ||
-      n.answers.length > 5 ||
+      n.answers.length > 8 ||
       !n.answers.every(
         (a) => typeof a === 'string' && a.trim() && a.length <= 12000,
       )

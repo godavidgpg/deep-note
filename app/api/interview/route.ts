@@ -101,7 +101,7 @@ export async function POST(request: Request) {
     (!['question', 'summary'].includes(mode) ||
       !kinds.has(kind) ||
       answers.length < 1 ||
-      answers.length > (mode === 'summary' ? 5 : 4) ||
+      answers.length > (mode === 'summary' ? 8 : 4) ||
       questions.length !== answers.length ||
       answers.some((value) => !value || value.length > 12000) ||
       questions.some((value) => value.length > 500) ||
@@ -111,8 +111,19 @@ export async function POST(request: Request) {
     return json({ error: '답변의 길이나 형식을 확인해주세요.' }, 400);
   }
 
+  const apiKey = (env as unknown as { GEMINI_API_KEY?: string }).GEMINI_API_KEY;
+  if (!apiKey)
+    return json(
+      {
+        error: 'AI 연결을 준비하고 있어요. 원문 기록은 계속할 수 있어요.',
+        code: 'AI_UNAVAILABLE',
+      },
+      503,
+    );
   const now = new Date().toISOString();
-  const usage = await env.DB.prepare(`
+  let usage: { requests: number } | null;
+  try {
+    usage = await env.DB.prepare(`
     INSERT INTO daily_ai_usage (day, requests, updated_at)
     VALUES (?, 1, ?)
     ON CONFLICT(day) DO UPDATE SET
@@ -121,8 +132,18 @@ export async function POST(request: Request) {
     WHERE requests < ?
     RETURNING requests
   `)
-    .bind(todayInKorea(), now, DAILY_REQUEST_LIMIT)
-    .first<{ requests: number }>();
+      .bind(todayInKorea(), now, DAILY_REQUEST_LIMIT)
+      .first<{ requests: number }>();
+  } catch {
+    console.error(JSON.stringify({ message: 'usage_store_unavailable' }));
+    return json(
+      {
+        error: 'AI 연결 상태를 확인하고 있어요. 원문은 그대로 남아 있어요.',
+        code: 'AI_UNAVAILABLE',
+      },
+      503,
+    );
+  }
 
   if (!usage) {
     return json(
@@ -137,9 +158,6 @@ export async function POST(request: Request) {
         `질문 ${index + 1}: ${questions[index]}\n답변 ${index + 1}: ${answer.length > 1500 ? answer.slice(0, 1000) + ' [중간 생략] ' + answer.slice(-500) : answer}`,
     )
     .join('\n\n');
-
-  const apiKey = (env as unknown as { GEMINI_API_KEY?: string }).GEMINI_API_KEY;
-  if (!apiKey) return json({ error: 'AI 연결을 준비하고 있어요.' }, 503);
 
   try {
     const response = await fetch(
@@ -215,15 +233,31 @@ answerIndex는 답변 순서의 0부터 시작하는 정수다. insights는 실�
           generationConfig: {
             maxOutputTokens: career
               ? career.action === 'draft'
-                ? 3600
+                ? 4800
                 : 2200
               : mode === 'summary'
-                ? 2400
-                : 350,
+                ? 3600
+                : 450,
             responseMimeType: 'application/json',
+            thinkingConfig: { thinkingLevel: 'minimal' },
+            ...(!career && mode === 'question'
+              ? {
+                  responseSchema: {
+                    type: 'OBJECT',
+                    properties: {
+                      question: { type: 'STRING' },
+                      lens: { type: 'STRING' },
+                      hint: { type: 'STRING' },
+                    },
+                    required: ['question', 'lens', 'hint'],
+                  },
+                }
+              : {}),
           },
         }),
-        signal: AbortSignal.timeout(career ? 25000 : 15000),
+        signal: AbortSignal.timeout(
+          career || mode === 'summary' ? 40000 : 25000,
+        ),
       },
     );
 
@@ -246,9 +280,12 @@ answerIndex는 답변 순서의 0부터 시작하는 정수다. insights는 실�
     }
 
     const data = await response.json<{
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      candidates?: Array<{
+        content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+      }>;
     }>();
     const text = data.candidates?.[0]?.content?.parts
+      ?.filter((part) => !part.thought)
       ?.map((part) => part.text ?? '')
       .join('')
       .trim();
@@ -309,9 +346,20 @@ answerIndex는 답변 순서의 0부터 시작하는 정수다. insights는 실�
     console.error(
       JSON.stringify({
         message: 'gemini_request_error',
-        error: error instanceof Error ? error.message : 'unknown',
+        error: error instanceof Error ? error.name : 'unknown',
       }),
     );
-    return json({ error: '네트워크 연결을 확인해주세요.' }, 502);
+    const timeout =
+      error instanceof Error &&
+      ['TimeoutError', 'AbortError'].includes(error.name);
+    return json(
+      {
+        error: timeout
+          ? 'AI 응답이 늦어 이번 요청을 멈췄어요. 원문은 그대로 남아 있어요.'
+          : 'AI에 연결하지 못했어요. 원문 기록은 계속할 수 있어요.',
+        code: timeout ? 'AI_TIMEOUT' : 'AI_UNAVAILABLE',
+      },
+      timeout ? 504 : 502,
+    );
   }
 }
