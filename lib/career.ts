@@ -102,6 +102,59 @@ export const EMPTY_CONTEXT: CareerContext = {
   limit: 700,
   url: '',
 };
+export function readContext(raw: string | null): CareerContext | undefined {
+  if (!raw) return;
+  const value: unknown = JSON.parse(raw);
+  if (
+    !object(value) ||
+    !short(value.job, 10000) ||
+    !short(value.question, 2000) ||
+    !short(value.url, 2000) ||
+    typeof value.limit !== 'number' ||
+    !Number.isInteger(value.limit) ||
+    value.limit < 200 ||
+    value.limit > 2000
+  )
+    return;
+  const context: CareerContext = {
+    job: value.job as string,
+    question: value.question as string,
+    url: value.url as string,
+    limit: value.limit,
+  };
+  if (
+    object(value.posting) &&
+    Object.keys(POSTING_LABELS).every((key) =>
+      short((value.posting as Record<string, unknown>)[key], 10000),
+    )
+  ) {
+    context.posting = value.posting as Posting;
+  }
+  if (
+    Array.isArray(value.prompts) &&
+    value.prompts.length > 0 &&
+    value.prompts.length <= 5 &&
+    value.prompts.every(
+      (p) =>
+        object(p) &&
+        short(p.id, 100) &&
+        short(p.text, 2000) &&
+        typeof p.limit === 'number' &&
+        Number.isInteger(p.limit) &&
+        p.limit >= 200 &&
+        p.limit <= 2000,
+    )
+  ) {
+    context.prompts = value.prompts as ApplicationQuestion[];
+    const active =
+      context.prompts.find((p) => p.id === value.activePrompt) ??
+      context.prompts[0];
+    context.activePrompt = active.id;
+    context.question = active.text;
+    context.limit = active.limit;
+  }
+  return context;
+}
 const object = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v);
 const short = (v: unknown, max: number) =>

@@ -338,12 +338,14 @@ export function CareerStudio({
   onChoose,
   initialContext,
   onContextChange,
+  onCreate,
 }: {
   notes: Note[];
   onBack: () => void;
   onChoose: (note: Note, context: CareerContext) => void;
   initialContext: CareerContext;
   onContextChange: (context: CareerContext) => void;
+  onCreate: () => void;
 }) {
   const [context, setContext] = useState<CareerContext>(initialContext),
     [selected, setSelected] = useState<string[]>([]),
@@ -424,92 +426,112 @@ export function CareerStudio({
         showLimit={false}
         onWorking={setParsing}
       />
-      <h2>분석할 경험 선택</h2>
-      <p className="small">최대 5개 · 선택한 원문만 전송 · 합계 60,000자까지</p>
       {!candidates.length ? (
-        <p className="notice">
-          먼저 경험 하나를 완성해주세요. 아직 작성 중인 노트는 분석에 보내지
-          않아요.
-        </p>
+        <section className="empty-experience">
+          <h2>이제 경험 하나를 꺼내볼까요?</h2>
+          <p>
+            알바·동아리·프로젝트도 좋아요. 수치로 된 성과가 없어도 시작할 수
+            있어요.
+          </p>
+          <button className="primary" onClick={onCreate}>
+            이 문항에 쓸 경험 기록하기 <ArrowRight size={18} />
+          </button>
+        </section>
       ) : (
-        <div className="candidate-list">
-          {candidates.map((n) => (
-            <label key={n.id} htmlFor={`candidate-${n.id}`}>
-              <Checkbox
-                id={`candidate-${n.id}`}
-                checked={selected.includes(n.id)}
-                disabled={
-                  busy || (!selected.includes(n.id) && selected.length >= 5)
-                }
-                onCheckedChange={(v) => {
-                  setSelected((prev) =>
-                    v === true
-                      ? [...prev, n.id]
-                      : prev.filter((id) => id !== n.id),
-                  );
-                  setResult(undefined);
-                  setConsent(false);
-                }}
-              />
-              <span>
-                <strong>{noteTitle(n)}</strong>
-                <small>
-                  {isReviewed(n) ? '내가 검토한 기록' : '원문 검토 전'} ·{' '}
-                  {n.answers.length}개 답변 ·{' '}
-                  {n.answers.join('').length.toLocaleString()}자
-                </small>
-              </span>
-            </label>
-          ))}
-        </div>
-      )}
-      <p className="small">
-        {chosen.length}개 선택 · {total.toLocaleString()}자
-        {total > 60000 ? ' — 경험 수를 줄여주세요.' : ''}
-      </p>
-      <p className="small">
-        긴 답변은 앞뒤 핵심 구간만 분석해요. 전체 원문은 그대로 보존돼요.
-      </p>
-      <label className="send-consent" htmlFor="match-consent">
-        <Checkbox
-          id="match-consent"
-          checked={consent}
-          disabled={busy}
-          onCheckedChange={(v) => setConsent(v === true)}
-        />
-        <span>
-          선택한 경험과 공고·문항을 Gemini로 전송하는 데 동의해요. 개인정보와
-          회사 기밀은 제외했어요. 무료 API 입력은 제품 개선에 사용될 수 있어요.
-        </span>
-      </label>
-      <button
-        className="primary"
-        onClick={() => void run()}
-        disabled={
-          busy ||
-          parsing ||
-          !consent ||
-          !chosen.length ||
-          total > 60000 ||
-          (!context.job.trim() && !context.question.trim())
-        }
-      >
-        {busy ? (
-          <LoaderCircle size={18} className="spin" />
-        ) : (
-          <ArrowRight size={18} />
-        )}{' '}
-        {busy ? '요구사항과 원문을 비교하는 중…' : '선택한 경험 추천받기'}
-      </button>
-      <p className="small">
-        추천 1회가 공용 한도에 포함돼요. 공고·문항은 탭 이동 시 유지되지만
-        새로고침하면 사라져요. 추천 결과는 이 화면에서만 확인할 수 있고, 생성한
-        초안은 해당 경험 노트에 저장돼요.
-      </p>
-      {notice && (
-        <p className="notice" aria-live="polite">
-          {notice}
-        </p>
+        <>
+          <h2>분석할 경험 선택</h2>
+          <p className="small">
+            최대 5개 · 선택한 원문만 전송 · 합계 60,000자까지
+          </p>
+          {!candidates.length ? (
+            <p className="notice">
+              아직 완성한 경험 카드가 없어요. 떠오르는 활동 하나에서 시작해요.
+            </p>
+          ) : (
+            <div className="candidate-list">
+              {candidates.map((n) => (
+                <label key={n.id} htmlFor={`candidate-${n.id}`}>
+                  <Checkbox
+                    id={`candidate-${n.id}`}
+                    checked={selected.includes(n.id)}
+                    disabled={
+                      busy || (!selected.includes(n.id) && selected.length >= 5)
+                    }
+                    onCheckedChange={(v) => {
+                      setSelected((prev) =>
+                        v === true
+                          ? [...prev, n.id]
+                          : prev.filter((id) => id !== n.id),
+                      );
+                      setResult(undefined);
+                      setConsent(false);
+                    }}
+                  />
+                  <span>
+                    <strong>{noteTitle(n)}</strong>
+                    <small>
+                      {isReviewed(n) ? '내가 검토한 기록' : '원문 검토 전'} ·{' '}
+                      {n.answers.length}개 답변 ·{' '}
+                      {n.answers.join('').length.toLocaleString()}자
+                    </small>
+                  </span>
+                </label>
+              ))}
+            </div>
+          )}
+          <p className="small">
+            {chosen.length}개 선택 · {total.toLocaleString()}자
+            {total > 60000 ? ' — 경험 수를 줄여주세요.' : ''}
+          </p>
+          <p className="small">
+            긴 답변은 앞뒤 핵심 구간만 분석해요. 전체 원문은 그대로 보존돼요.
+          </p>
+          <label className="send-consent" htmlFor="match-consent">
+            <Checkbox
+              id="match-consent"
+              checked={consent}
+              disabled={busy}
+              onCheckedChange={(v) => setConsent(v === true)}
+            />
+            <span>
+              선택한 경험과 공고·문항을 Gemini로 전송하는 데 동의해요.
+              개인정보와 회사 기밀은 제외했어요. 무료 API 입력은 제품 개선에
+              사용될 수 있어요.
+            </span>
+          </label>
+          <button
+            className="primary"
+            onClick={() => void run()}
+            disabled={
+              busy ||
+              parsing ||
+              !consent ||
+              !chosen.length ||
+              total > 60000 ||
+              (!context.job.trim() && !context.question.trim())
+            }
+          >
+            {busy ? (
+              <LoaderCircle size={18} className="spin" />
+            ) : (
+              <ArrowRight size={18} />
+            )}{' '}
+            {busy ? '요구사항과 원문을 비교하는 중…' : '선택한 경험 추천받기'}
+          </button>
+          <p className="small">
+            추천 1회가 공용 한도에 포함돼요. 공고·문항은 탭 이동 시 유지되지만
+            이 브라우저에 저장돼요. 추천 결과는 이 화면에서만 확인할 수 있고,
+            생성한 초안은 해당 경험 노트에 저장돼요.
+          </p>
+          {notice && (
+            <p className="notice" aria-live="polite">
+              {notice}
+            </p>
+          )}
+          <button className="text-button" disabled={busy} onClick={onCreate}>
+            새 경험 기록하기
+          </button>
+        </>
       )}
       {result && (
         <section className="recommendations">

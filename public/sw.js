@@ -1,4 +1,4 @@
-const CACHE = 'deep-note-v3';
+const CACHE = 'deep-note-v4';
 const APP_SHELL = [
   '/',
   '/manifest.webmanifest',

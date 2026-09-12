@@ -366,9 +366,9 @@ test('API validates input, daily cap, structured questions and summary with mock
   let calls = 0,
     allowance = true,
     reply = {
-      question: '무엇을 보고 결정했어?',
-      lens: '결정의 기준',
-      hint: '당시 확인한 조건 하나를 떠올려봐.',
+      focus: 'reason',
+      quote: '알림을 뺐어.',
+      answerIndex: 0,
     };
   globalThis.__notebookEnv = {
     GEMINI_API_KEY: 'synthetic-only',
@@ -536,4 +536,110 @@ test('API validates input, daily cap, structured questions and summary with mock
     globalThis.fetch = savedFetch;
     delete globalThis.__notebookEnv;
   }
+});
+
+test('grounded questions do not repeat lenses or accept invented anchors', () => {
+  const answers = [
+    '친구들이 신청 버튼 위치를 물어서 흐름을 수정했어. 아직 배포 전이야.',
+  ];
+  const result = lib.groundedQuestion(
+    { focus: 'reason', quote: '흐름을 수정했어.', answerIndex: 0 },
+    answers,
+    [],
+  );
+  assert.ok(result);
+  assert.doesNotMatch(result.question, /망설|버튼.*바꾸/);
+  assert.equal(
+    lib.groundedQuestion(
+      { focus: 'reason', quote: '망설였어', answerIndex: 0 },
+      answers,
+      [],
+    ),
+    undefined,
+  );
+  assert.equal(
+    lib.groundedQuestion(
+      { focus: 'reason', quote: '흐름을 수정했어.', answerIndex: 0 },
+      answers,
+      [result.question],
+    ),
+    undefined,
+  );
+  assert.equal(
+    lib.groundedQuestion(
+      { focus: '__proto__', quote: '흐름', answerIndex: 0 },
+      answers,
+      [],
+    ),
+    undefined,
+  );
+});
+
+test('backup preserves drafts and divergent copies without overwriting local records', async () => {
+  const backupSource = readFileSync(
+    new URL('../lib/backup.ts', import.meta.url),
+    'utf8',
+  )
+    .replace(
+      "'./notebook'",
+      JSON.stringify(
+        `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`,
+      ),
+    )
+    .replace("'./career'", JSON.stringify(careerUrl));
+  const compiled = ts.transpileModule(backupSource, {
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.ESNext,
+    },
+  }).outputText;
+  const backup = await import(
+    `data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`
+  );
+  const n = newNote('experience', '마케팅');
+  n.text = '아직 작성 중인 경험';
+  const context = {
+    ...career.EMPTY_CONTEXT,
+    question: '직접 한 일을 설명해주세요.',
+  };
+  const parsed = backup.parseBackup(backup.createBackup([n], context));
+  assert.equal(parsed.notes[0].text, n.text);
+  assert.equal(parsed.context.question, context.question);
+  assert.equal(backup.mergeBackup([n], parsed.notes).length, 1);
+  const merged = backup.mergeBackup(
+    [n],
+    [{ ...n, text: '다른 기기에서 수정' }],
+  );
+  assert.equal(merged.length, 2);
+  assert.equal(merged[0].text, n.text);
+  assert.notEqual(merged[1].id, n.id);
+  assert.throws(() =>
+    backup.parseBackup(JSON.stringify({ format: 'other', notes: [] })),
+  );
+  assert.throws(() =>
+    backup.parseBackup(
+      backup.createBackup([{ ...n, answers: ['x'.repeat(12001)] }], context),
+    ),
+  );
+  assert.throws(() => backup.parseBackup(backup.createBackup([n, n], context)));
+});
+
+test('support context restores multiple prompts and rejects malformed payloads', () => {
+  const value = {
+    ...career.EMPTY_CONTEXT,
+    prompts: [
+      { id: 'a', text: '첫 문항', limit: 500 },
+      { id: 'b', text: '둘째 문항', limit: 700 },
+    ],
+    activePrompt: 'b',
+  };
+  assert.equal(career.readContext(JSON.stringify(value)).question, '둘째 문항');
+  assert.equal(
+    career.readContext(JSON.stringify({ ...value, limit: -1 })),
+    undefined,
+  );
+  assert.equal(
+    career.readContext(JSON.stringify({ ...value, job: 42 })),
+    undefined,
+  );
 });

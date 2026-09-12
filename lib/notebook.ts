@@ -5,6 +5,7 @@ import {
   starMarkdown,
   type Star,
   type SavedDraft,
+  type CareerContext,
 } from './career';
 export type Kind = 'experience' | 'idea' | 'project' | 'career';
 export type Question = { lens: string; text: string; hint?: string };
@@ -31,8 +32,59 @@ export type Note = {
   career?: SavedDraft;
   tags: string[];
   reviewedKey?: string;
+  application?: CareerContext;
 };
 export const STORAGE_KEY = 'deep-note-notebook-v1';
+export const QUESTION_LENSES = {
+  action: {
+    lens: '직접 한 행동',
+    text: '이 부분에서 직접 한 일을 한 장면으로 들려줄래?',
+  },
+  reason: {
+    lens: '결정의 기준',
+    text: '그때 어떤 점을 중요하게 생각했어? 기억나지 않으면 그대로 말해줘도 좋아.',
+  },
+  evidence: {
+    lens: '직접 확인한 것',
+    text: '여기서 직접 확인할 수 있는 작업물이나 반응이 있어? 모르는 성과는 빼도 괜찮아.',
+  },
+  ownership: {
+    lens: '내가 맡은 부분',
+    text: '이 내용에서 네가 직접 맡은 부분은 어디까지야?',
+  },
+  learning: {
+    lens: '다음에 가져갈 판단',
+    text: '지금 이 장면을 돌아보면 다음에 유지하거나 바꾸고 싶은 점이 있어?',
+  },
+};
+export function groundedQuestion(
+  value: unknown,
+  answers: string[],
+  questions: string[],
+) {
+  if (!value || typeof value !== 'object') return;
+  const v = value as { focus?: string; quote?: string; answerIndex?: number };
+  if (
+    typeof v.focus !== 'string' ||
+    !Object.hasOwn(QUESTION_LENSES, v.focus) ||
+    typeof v.quote !== 'string' ||
+    !v.quote.trim() ||
+    v.quote.length > 100 ||
+    !Number.isInteger(v.answerIndex) ||
+    typeof answers[v.answerIndex!] !== 'string' ||
+    !answers[v.answerIndex!].includes(v.quote)
+  )
+    return;
+  const selected = QUESTION_LENSES[v.focus as keyof typeof QUESTION_LENSES];
+  // The model selects a grounded excerpt and an unanswered lens. It cannot inject a presupposed event into the question.
+  if (questions.includes(selected.text)) return;
+  return {
+    question: selected.text,
+    lens: selected.lens,
+    hint: `내 답변 ${v.answerIndex! + 1}: “${v.quote}” — 이 부분을 떠올려봐.`,
+    anchor: { quote: v.quote, answerIndex: v.answerIndex! },
+  };
+}
 export const topics = [
   {
     kind: 'project' as const,

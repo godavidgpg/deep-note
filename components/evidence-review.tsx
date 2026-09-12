@@ -1,7 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { Check, CheckCheck, Plus, Quote } from 'lucide-react';
-import { STAR_KEYS, STAR_LABELS } from '@/lib/career';
+import { Check, CheckCheck, Plus } from 'lucide-react';
 import { isReviewed, verifiedSynthesis, type Note } from '@/lib/notebook';
 
 export function EvidenceReview({
@@ -9,13 +8,11 @@ export function EvidenceReview({
   busy,
   onReview,
   onFollowUp,
-  onShowOriginal,
 }: {
   note: Note;
   busy: boolean;
   onReview: () => void;
-  onFollowUp: (question: string, answer: string) => void;
-  onShowOriginal: (index: number) => void;
+  onFollowUp: (question: string, answer: string) => boolean;
 }) {
   const synthesis = verifiedSynthesis(note.synthesis, note.answers);
   const [question, setQuestion] = useState('');
@@ -35,33 +32,6 @@ export function EvidenceReview({
         원문 인용과 AI의 해석을 함께 살펴보세요. 인용이 일치해도 해석은 다를 수
         있어요.
       </p>
-      {synthesis?.star && (
-        <div className="evidence-map">
-          {STAR_KEYS.map((key) => {
-            const block = synthesis.star![key];
-            const hasEvidence = block.evidence.length > 0;
-            return (
-              <div key={key} className={hasEvidence ? 'has-evidence' : ''}>
-                <strong>{STAR_LABELS[key]}</strong>
-                {hasEvidence ? (
-                  <button
-                    className="text-button"
-                    disabled={busy}
-                    onClick={() =>
-                      onShowOriginal(block.evidence[0].answerIndex)
-                    }
-                  >
-                    <Quote size={15} /> 원문 {block.evidence[0].answerIndex + 1}{' '}
-                    확인
-                  </button>
-                ) : (
-                  <span>근거를 더 남겨보세요</span>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
       <button
         className={reviewed ? 'secondary' : 'primary'}
         disabled={busy || !note.answers.some((a) => a.trim())}
@@ -91,7 +61,7 @@ export function EvidenceReview({
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                onFollowUp(question, answer);
+                if (!onFollowUp(question, answer)) return;
                 setAnswer('');
                 setAdding(false);
               }}

@@ -1,6 +1,12 @@
 /* oxlint-disable next/no-img-element -- Shared static assets also run in the Capacitor bundle without an image server. */
 'use client';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { Capacitor } from '@capacitor/core';
 import {
   Dialog,
@@ -48,10 +54,13 @@ import {
   type NoteFilter,
 } from '@/lib/notebook';
 import { useDictation } from '@/lib/use-dictation';
-import { CareerStudio, DraftPanel, StarView } from '@/components/career-studio';
-import { EMPTY_CONTEXT, type CareerContext } from '@/lib/career';
+import { CareerStudio, DraftPanel } from '@/components/career-studio';
+import { EMPTY_CONTEXT, readContext, type CareerContext } from '@/lib/career';
 import { ExperienceDemo } from '@/components/experience-demo';
 import { EvidenceReview } from '@/components/evidence-review';
+import { PromptStart } from '@/components/prompt-start';
+import { ExperienceCard } from '@/components/experience-card';
+import { BackupTools } from '@/components/backup-tools';
 
 const ORIGIN = 'https://deep-note-second-brain.vudrkd116.chatgpt.site';
 const date = (v: string) =>
@@ -95,6 +104,9 @@ export default function Home() {
     follow = useRef(true),
     notesRef = useRef(notes),
     loaded = useRef(false),
+    routeReady = useRef(false),
+    restoringRoute = useRef<string | null>(null),
+    currentRoute = useRef('view=record'),
     abort = useRef<AbortController | null>(null);
   useLayoutEffect(() => {
     notesRef.current = notes;
@@ -125,6 +137,7 @@ export default function Home() {
     (v) => updateNote({ text: v }),
     (v) => setNotice(v),
   );
+  const stopVoiceOnNavigation = useEffectEvent(() => voice.stop());
   useEffect(() => {
     const timer = setTimeout(() => {
       try {
@@ -137,6 +150,12 @@ export default function Home() {
         );
         setDark(localStorage.getItem('deep-note-theme') === 'dark');
         loaded.current = true;
+        try {
+          setSupportContext(
+            readContext(localStorage.getItem('deep-note-context-v1')) ??
+              EMPTY_CONTEXT,
+          );
+        } catch {}
       } catch {
         setStorageError(
           '기기 저장소를 읽지 못했어요. 기존 데이터는 덮어쓰지 않습니다. 기록을 파일로 받아주세요.',
@@ -153,6 +172,22 @@ export default function Home() {
       localStorage.setItem('deep-note-theme', dark ? 'dark' : 'light');
     } catch {}
   }, [dark, ready]);
+  useEffect(() => {
+    if (!ready || !loaded.current) return;
+    const timer = setTimeout(() => {
+      try {
+        localStorage.setItem(
+          'deep-note-context-v1',
+          JSON.stringify(supportContext),
+        );
+      } catch {
+        setStorageError(
+          '지원 문항을 저장하지 못했어요. 백업 파일로 받아주세요.',
+        );
+      }
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [supportContext, ready]);
   useEffect(() => {
     const changed = (e: StorageEvent) => {
       if (e.key !== STORAGE_KEY) return;
@@ -231,6 +266,52 @@ export default function Home() {
     });
     return () => cancelAnimationFrame(frame);
   }, [view, homeTab, activeId, ready]);
+  useEffect(() => {
+    if (!ready) return;
+    const restore = () => {
+      stopVoiceOnNavigation();
+      abort.current?.abort();
+      run.current++;
+      setBusy(false);
+      const hash = new URLSearchParams(window.location.hash.slice(1));
+      const found = notesRef.current.find((n) => n.id === hash.get('note'));
+      const target = found
+        ? `note=${encodeURIComponent(found.id)}`
+        : `view=${hash.get('view') === 'career' ? 'career' : hash.get('view') === 'library' ? 'library' : 'record'}`;
+      restoringRoute.current = target === currentRoute.current ? null : target;
+      window.history.replaceState(null, '', `#${target}`);
+      setActiveId(found?.id ?? null);
+      setApplicationContext(found?.application);
+      setView(
+        found
+          ? found.complete
+            ? 'result'
+            : 'interview'
+          : hash.get('view') === 'career'
+            ? 'career'
+            : 'home',
+      );
+      setHomeTab(hash.get('view') === 'library' ? 'library' : 'record');
+      setNotice('');
+    };
+    if (!routeReady.current) {
+      routeReady.current = true;
+      restore();
+    }
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, [ready]);
+  useEffect(() => {
+    if (!ready || !routeReady.current) return;
+    const hash = activeId
+      ? `note=${encodeURIComponent(activeId)}`
+      : `view=${view === 'career' ? 'career' : homeTab}`;
+    if (restoringRoute.current && restoringRoute.current !== hash) return;
+    restoringRoute.current = null;
+    currentRoute.current = hash;
+    if (window.location.hash.slice(1) !== hash)
+      window.history.pushState(null, '', `#${hash}`);
+  }, [view, homeTab, activeId, ready]);
   function home() {
     voice.stop();
     abort.current?.abort();
@@ -245,7 +326,7 @@ export default function Home() {
     setHomeTab('library');
   }
   function open(n: Note) {
-    setApplicationContext(undefined);
+    setApplicationContext(n.application);
     voice.stop();
     abort.current?.abort();
     run.current++;
@@ -267,6 +348,16 @@ export default function Home() {
   }
   function create(k: Kind) {
     const n = newNote(k, role.trim());
+    if (view === 'career' && supportContext.question.trim()) {
+      n.application = supportContext;
+      n.questions = [
+        {
+          lens: '문항에 떠오른 경험',
+          text: '이 문항을 보고 떠오른 경험 하나를 들려줘. 그때 직접 한 일은 무엇이었어?',
+          hint: supportContext.question,
+        },
+      ];
+    }
     setNotes((v) => [n, ...v]);
     open(n);
   }
@@ -305,6 +396,7 @@ export default function Home() {
               .slice(0, n.answers.length)
               .map((q) => q.text),
             mode,
+            targetQuestion: n.application?.question,
           }),
         },
       );
@@ -561,6 +653,7 @@ export default function Home() {
             initialContext={supportContext}
             onContextChange={setSupportContext}
             onBack={library}
+            onCreate={() => begin('experience')}
             onChoose={(n, context) => {
               open(n);
               setApplicationContext(context);
@@ -568,57 +661,21 @@ export default function Home() {
           />
         ) : view === 'home' ? (
           <section className="home screen-enter">
-            <div className="home-heading" hidden={homeTab !== 'record'}>
-              <div>
-                <span className="eyebrow">
-                  내 선택에 근거를 남기는 경험 노트
-                </span>
-                <h1>
-                  경험은 있는데,
-                  <br />
-                  설명할 말이 없을 때.
-                </h1>
-                <p>
-                  질문으로 당시의 판단을 꺼내고, 내 말이 연결된 경험 카드로
-                  남기세요.
-                </p>
-                <small>로그인 없이 시작 · 기록은 이 브라우저에 저장</small>
-              </div>
-              <img
-                src="/bear-guide.png"
-                alt="경험을 되짚는 친구 몽글"
-                width="112"
-                height="112"
+            {homeTab === 'record' && (
+              <PromptStart
+                question={supportContext.question}
+                onChange={(question) =>
+                  setSupportContext((context) => ({
+                    ...context,
+                    question,
+                    prompts: undefined,
+                    activePrompt: undefined,
+                  }))
+                }
+                onStart={() => setView('career')}
+                onDemo={() => setSample(true)}
               />
-            </div>
-            <div
-              className="journey-strip"
-              hidden={homeTab !== 'record'}
-              aria-label="사용 흐름"
-            >
-              <span>
-                <b>01</b> 장면 꺼내기
-              </span>
-              <ArrowRight size={16} aria-hidden="true" />
-              <span>
-                <b>02</b> 근거 확인
-              </span>
-              <ArrowRight size={16} aria-hidden="true" />
-              <span>
-                <b>03</b> 나를 설명하기
-              </span>
-            </div>
-            <button
-              className="demo-entry"
-              hidden={homeTab !== 'record'}
-              onClick={() => setSample(true)}
-            >
-              <span>
-                <strong>예시로 전체 흐름 체험하기</strong>
-                <small>작은 선택이 어떤 경험 카드가 되는지 살펴보세요.</small>
-              </span>
-              <ArrowRight size={20} />
-            </button>
+            )}
             {notes.some((n) => !n.complete) && (
               <section className="resume-section" hidden={homeTab !== 'record'}>
                 <div className="section-heading">
@@ -657,7 +714,7 @@ export default function Home() {
             )}
             <section className="start-section" hidden={homeTab !== 'record'}>
               <div className="section-heading">
-                <h2>어떤 이야기부터 꺼낼까요?</h2>
+                <h2>문항 없이 경험부터 기록하기</h2>
                 <span>말하기 · 직접 쓰기</span>
               </div>
               <div className="topic-grid">
@@ -698,9 +755,6 @@ export default function Home() {
                   />
                 </label>
               </details>
-              <button className="text-button" onClick={() => setSample(true)}>
-                완성된 기록 예시 보기 <ArrowRight size={16} />
-              </button>
             </section>
             <button
               hidden={homeTab !== 'record' || !notes.some((n) => n.complete)}
@@ -1043,8 +1097,15 @@ export default function Home() {
               <span className="eyebrow">
                 <Check size={16} /> 경험을 꺼냈어요
               </span>
-              <h1>내 말에서 찾은 경험의 실마리</h1>
-              <p>정답처럼 외우기보다, 내 말이 맞는지 확인해봐요.</p>
+              <h1>나를 설명하는 경험 카드</h1>
+              <p>내가 한 일과 확인한 사실을 구분해 남겨요.</p>
+              {(applicationContext || note.application)?.question && (
+                <blockquote className="target-question">
+                  준비할 문항
+                  <br />
+                  {(applicationContext || note.application)?.question}
+                </blockquote>
+              )}
             </div>
             <label className="title-field">
               이 경험의 이름
@@ -1063,62 +1124,16 @@ export default function Home() {
                 <p>원문은 이미 남겼어요. 나가면 AI 정리는 중단돼요.</p>
               </div>
             ) : synthesis ? (
-              <section className="insight-board">
-                <div className="section-heading">
-                  <h2>이 경험에서 꺼낸 이야기</h2>
-                  <span className="ai-label">AI 초안 · 확인 필요</span>
-                </div>
-                <p className="headline">{synthesis.headline}</p>
-                {synthesis.star && (
-                  <>
-                    <h3>STAR + 배움으로 정리</h3>
-                    <StarView star={synthesis.star} />
-                  </>
-                )}
-                <div className="insight-grid">
-                  {synthesis.insights.map((i, k) => (
-                    <article key={k}>
-                      <span>
-                        0{k + 1} · {i.label}
-                      </span>
-                      <blockquote>{i.quote}</blockquote>
-                      <button
-                        className="text-button"
-                        onClick={() => {
-                          const el = document.getElementById(
-                            `answer-${i.answerIndex}`,
-                          );
-                          if (el instanceof HTMLDetailsElement) el.open = true;
-                          el?.scrollIntoView({
-                            behavior: 'smooth',
-                            block: 'center',
-                          });
-                        }}
-                      >
-                        답변 {i.answerIndex + 1}에서 가져옴{' '}
-                        <ArrowRight size={14} />
-                      </button>
-                    </article>
-                  ))}
-                </div>
-                <div className="gaps">
-                  <h3>다음에 확인할 빈칸</h3>
-                  {synthesis.gaps.map((g, i) => (
-                    <p key={i}>
-                      <span>＋</span>
-                      {g}
-                    </p>
-                  ))}
-                </div>
-                <div className="next-question">
-                  <span>면접 전에 한 번 더</span>
-                  <p>{synthesis.nextQuestion}</p>
-                </div>
-                <p className="small">
-                  인용문은 실제 답변에서 가져왔어요. 제목과 해석은 AI 제안이며,
-                  역량이나 인과관계를 확정하지 않아요.
-                </p>
-              </section>
+              <ExperienceCard
+                note={note}
+                onChange={(value) =>
+                  updateNote({
+                    synthesis: value,
+                    career: undefined,
+                    reviewedKey: undefined,
+                  })
+                }
+              />
             ) : (
               <section className="insight-board">
                 <h2>먼저, 내 말 그대로</h2>
@@ -1162,17 +1177,13 @@ export default function Home() {
                   const revised = addFollowUp(note, question, answer);
                   if (revised === note) {
                     setNotice('추가할 수 있는 답변 수나 길이를 확인해주세요.');
-                    return;
+                    return false;
                   }
                   updateNote(revised);
                   setNotice(
                     '추가 답변을 저장했어요. 원문을 확인하거나 AI 정리를 다시 만들어보세요.',
                   );
-                }}
-                onShowOriginal={(index) => {
-                  const el = document.getElementById(`answer-${index}`);
-                  if (el instanceof HTMLDetailsElement) el.open = true;
-                  el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  return true;
                 }}
               />
             )}
@@ -1375,9 +1386,20 @@ export default function Home() {
               기기·브라우저 제공 서비스로 처리될 수 있어요.
             </p>
             <p>
-              브라우저 데이터 삭제나 기기 변경으로 기록이 사라질 수 있어요.
-              중요한 기록은 .md로 내려받아 보관해주세요.
+              브라우저 데이터 삭제나 기기 변경으로 기록이 사라질 수 있어요. 다른
+              기기에서 이어 쓰려면 백업 파일을 받아 가져오세요.
             </p>
+            <BackupTools
+              notes={notes}
+              context={supportContext}
+              canImport={ready && !storageError && !busy}
+              onImport={(next, context) => {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+                notesRef.current = next;
+                setNotes(next);
+                if (context) setSupportContext(context);
+              }}
+            />
             <p>AI 한도가 소진되면 준비된 질문과 원문 기록으로 이어가요.</p>
             <button
               className="secondary"
