@@ -103,6 +103,7 @@ export default function Home() {
     transcript = useRef<HTMLTextAreaElement | null>(null),
     follow = useRef(true),
     notesRef = useRef(notes),
+    contextRef = useRef(supportContext),
     loaded = useRef(false),
     routeReady = useRef(false),
     restoringRoute = useRef<string | null>(null),
@@ -111,6 +112,9 @@ export default function Home() {
   useLayoutEffect(() => {
     notesRef.current = notes;
   }, [notes]);
+  useLayoutEffect(() => {
+    contextRef.current = supportContext;
+  }, [supportContext]);
   const note = notes.find((n) => n.id === activeId),
     step = note?.answers.length ?? 0,
     current = note?.questions[step];
@@ -222,6 +226,10 @@ export default function Home() {
       if (!loaded.current) return;
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(notesRef.current));
+        localStorage.setItem(
+          'deep-note-context-v1',
+          JSON.stringify(contextRef.current),
+        );
       } catch {}
     };
     const hidden = () => {
