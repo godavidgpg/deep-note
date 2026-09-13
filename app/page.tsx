@@ -972,14 +972,16 @@ export default function Home() {
                 <span aria-live="polite">
                   {voice.status === 'listening'
                     ? `● 듣고 있어요 · ${Math.floor(voice.seconds / 60)}:${String(voice.seconds % 60).padStart(2, '0')}`
-                    : voice.status === 'reconnecting'
-                      ? '마이크 다시 연결 중…'
-                      : '말한 뒤 직접 고쳐도 좋아요'}
+                    : voice.status === 'starting'
+                      ? '마이크 연결 중…'
+                      : voice.status === 'stopping'
+                        ? '마지막 문장 확인 중…'
+                        : '말한 뒤 직접 고쳐도 좋아요'}
                 </span>
               </div>
               <textarea
                 id="answer"
-                aria-describedby="answer-length"
+                aria-describedby="answer-length voice-help"
                 aria-invalid={note.text.length > 12000}
                 ref={transcript}
                 value={note.text}
@@ -1007,19 +1009,45 @@ export default function Home() {
                 </span>
                 <button
                   className={`mic-button ${voice.status !== 'idle' ? 'recording' : ''}`}
-                  disabled={busy}
-                  onClick={() =>
-                    voice.status !== 'idle' ? voice.stop() : void voice.start()
-                  }
+                  disabled={busy || voice.status === 'stopping'}
+                  onClick={() => {
+                    if (voice.status === 'starting') voice.stop();
+                    else if (voice.status !== 'idle') voice.finish();
+                    else if (voice.keyboardOnly) transcript.current?.focus();
+                    else void voice.start();
+                  }}
                 >
                   {voice.status !== 'idle' ? (
                     <Pause size={19} />
                   ) : (
                     <Mic size={19} />
                   )}{' '}
-                  {voice.status !== 'idle' ? '멈추기' : '말로 남기기'}
+                  {voice.status === 'starting'
+                    ? '연결 취소'
+                    : voice.status !== 'idle'
+                      ? '말하기 마치기'
+                      : voice.keyboardOnly
+                        ? '키보드로 입력하기'
+                        : '한 문장 말하기'}
                 </button>
               </div>
+              <p id="voice-help" className="small voice-help">
+                {voice.keyboardOnly
+                  ? `${voice.embedded ? '앱 안에서는' : '이 환경에서는'} 키보드 받아쓰기를 이용해주세요. 입력칸을 누른 뒤 키보드의 마이크로 말하거나 직접 적을 수 있어요.`
+                  : '한 문장씩 말하면 확정된 내용을 한 번 넣어요. 말하기가 끝나면 자동으로 멈추며, 이어 말하려면 다시 눌러주세요.'}
+              </p>
+              {voice.embedded && (
+                <details className="small voice-help">
+                  <summary>
+                    {voice.ios ? 'Safari' : 'Chrome'}에서 음성 입력하기
+                  </summary>
+                  <p>
+                    앱 메뉴의 브라우저에서 열기로 이동해주세요. 메뉴 이름은 앱에
+                    따라 달라요. 이미 쓴 기록은 자동으로 옮겨지지 않으니
+                    설정에서 백업 파일을 받아주세요.
+                  </p>
+                </details>
+              )}
               {newTranscript && (
                 <button
                   className="new-transcript"
@@ -1043,7 +1071,12 @@ export default function Home() {
             <div className="interview-actions">
               <button
                 className="primary"
-                disabled={!note.text.trim() || busy || note.text.length > 12000}
+                disabled={
+                  !note.text.trim() ||
+                  busy ||
+                  note.text.length > 12000 ||
+                  voice.status !== 'idle'
+                }
                 onClick={() => void next()}
               >
                 {busy ? <LoaderCircle size={20} className="spin" /> : null}
@@ -1057,7 +1090,9 @@ export default function Home() {
               {(step > 0 || note.text.trim()) && (
                 <button
                   className="text-button"
-                  disabled={busy || note.text.length > 12000}
+                  disabled={
+                    busy || note.text.length > 12000 || voice.status !== 'idle'
+                  }
                   onClick={() => void finishEarly()}
                 >
                   여기까지 기록으로 남기기

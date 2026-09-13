@@ -2,196 +2,214 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { SpeechRecognition } from '@capacitor-community/speech-recognition';
-type Result = { 0: { transcript: string }; isFinal?: boolean };
-type Recognition = {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  start(): void;
-  stop(): void;
-  onresult: ((e: { results: ArrayLike<Result> }) => void) | null;
-  onend: (() => void) | null;
-  onerror: ((e: { error?: string }) => void) | null;
-};
-const join = (a: string, b: string) =>
-  [a.trim(), b.trim()].filter(Boolean).join(' ');
+import {
+  createWebDictation,
+  joinSpeech,
+  voiceEnvironment,
+  type Recognition,
+  type VoiceStatus,
+} from './web-dictation';
+function recognitionConstructor() {
+  const w = window as unknown as {
+    SpeechRecognition?: new () => Recognition;
+    webkitSpeechRecognition?: new () => Recognition;
+  };
+  return w.SpeechRecognition ?? w.webkitSpeechRecognition;
+}
 export function useDictation(
   value: string,
   onChange: (v: string) => void,
   onError: (v: string) => void,
 ) {
-  const [status, setStatus] = useState<'idle' | 'listening' | 'reconnecting'>(
-      'idle',
-    ),
-    [seconds, setSeconds] = useState(0);
+  const [status, setStatus] = useState<VoiceStatus>('idle');
+  const [seconds, setSeconds] = useState(0);
+  const [environment, setEnvironment] = useState({
+    ios: false,
+    embedded: false,
+    keyboardOnly: true,
+  });
   const active = useRef(false),
     generation = useRef(0),
-    timer = useRef<ReturnType<typeof setTimeout> | null>(null),
-    rec = useRef<Recognition | null>(null),
     latest = useRef(value),
     change = useRef(onChange),
-    error = useRef(onError),
-    retry = useRef(0);
+    error = useRef(onError);
+  const session = useRef<ReturnType<typeof createWebDictation> | null>(null);
+  const listeners = useRef<Array<{ remove(): Promise<void> }>>([]);
   useLayoutEffect(() => {
     latest.current = value;
     change.current = onChange;
     error.current = onError;
   }, [value, onChange, onError]);
+  useEffect(() => {
+    const timer = setTimeout(
+      () =>
+        setEnvironment(
+          voiceEnvironment(
+            navigator.userAgent,
+            Capacitor.isNativePlatform() || !!recognitionConstructor(),
+            Capacitor.isNativePlatform(),
+          ),
+        ),
+      0,
+    );
+    return () => clearTimeout(timer);
+  }, []);
+  function removeListeners() {
+    for (const listener of listeners.current.splice(0))
+      void listener.remove().catch(() => undefined);
+  }
   function stop() {
+    const wasActive = active.current;
     active.current = false;
     generation.current++;
-    if (timer.current) clearTimeout(timer.current);
-    if (rec.current) {
-      rec.current.onend = null;
-      rec.current.onresult = null;
-      rec.current.stop();
-      rec.current = null;
-    }
-    if (Capacitor.isNativePlatform())
+    session.current?.cancel();
+    session.current = null;
+    removeListeners();
+    if (wasActive && Capacitor.isNativePlatform())
       void SpeechRecognition.stop().catch(() => undefined);
     setStatus('idle');
   }
-  function fail(message: string) {
-    stop();
-    error.current(message);
+  function finish() {
+    if (session.current) session.current.finish();
+    else stop();
   }
   async function start() {
-    stop();
+    if (active.current) return;
+    const native = Capacitor.isNativePlatform();
+    const C = recognitionConstructor();
+    const detected = voiceEnvironment(
+      navigator.userAgent,
+      native || !!C,
+      native,
+    );
+    if (!native && detected.keyboardOnly) {
+      setEnvironment(detected);
+      return;
+    }
     active.current = true;
-    retry.current = 0;
-    setSeconds(0);
-    const id = generation.current;
+    const id = ++generation.current;
     const valid = () => active.current && generation.current === id;
-    const update = (v: string) => {
+    const base = latest.current;
+    setSeconds(0);
+    setStatus('starting');
+    error.current('');
+    const update = (text: string) => {
       if (valid()) {
-        latest.current = v;
-        change.current(v);
+        latest.current = text;
+        change.current(text);
       }
     };
-    function schedule(fn: () => void) {
-      if (!valid()) return;
-      setStatus('reconnecting');
-      if (++retry.current > 5) {
-        fail(
-          '음성 연결이 반복해서 끊겨요. 적어서 이어가거나 마이크를 다시 눌러주세요.',
-        );
-        return;
-      }
-      timer.current = setTimeout(fn, 600);
-    }
     try {
-      if (Capacitor.isNativePlatform()) {
-        if (!(await SpeechRecognition.available()).available) throw Error();
-        let p = await SpeechRecognition.checkPermissions();
-        if (p.speechRecognition !== 'granted')
-          p = await SpeechRecognition.requestPermissions();
+      if (native) {
+        if (!(await SpeechRecognition.available()).available || !valid())
+          throw Error();
+        let permission = await SpeechRecognition.checkPermissions();
         if (!valid()) return;
-        if (p.speechRecognition !== 'granted') throw Error();
-        await SpeechRecognition.removeAllListeners();
-        let base = latest.current,
-          partial = '';
-        const begin = async () => {
-          if (!valid()) return;
-          base = latest.current;
-          partial = '';
-          try {
-            await SpeechRecognition.start({
-              language: 'ko-KR',
-              maxResults: 1,
-              partialResults: true,
-              popup: false,
-            });
-          } catch {
-            if (valid())
-              fail('마이크 연결을 확인해주세요. 적어서 이어갈 수도 있어요.');
-          }
-        };
-        await SpeechRecognition.addListener('partialResults', ({ matches }) => {
-          if (!valid()) return;
-          retry.current = 0;
-          partial = matches[0] ?? '';
-          update(join(base, partial));
-        });
-        await SpeechRecognition.addListener(
+        if (permission.speechRecognition !== 'granted')
+          permission = await SpeechRecognition.requestPermissions();
+        if (!valid()) return;
+        if (permission.speechRecognition !== 'granted') throw Error();
+        const partial = await SpeechRecognition.addListener(
+          'partialResults',
+          ({ matches }) => update(joinSpeech(base, matches[0] ?? '')),
+        );
+        if (!valid()) {
+          await partial.remove();
+          return;
+        }
+        listeners.current.push(partial);
+        const state = await SpeechRecognition.addListener(
           'listeningState',
-          ({ status: s }) => {
+          ({ status: next }) => {
             if (!valid()) return;
-            if (s === 'started') setStatus('listening');
-            else {
-              update(join(base, partial));
-              schedule(() => void begin());
-            }
+            if (next === 'started') setStatus('listening');
+            else stop();
           },
         );
-        await begin();
+        if (!valid()) {
+          await state.remove();
+          return;
+        }
+        listeners.current.push(state);
+        await SpeechRecognition.start({
+          language: 'ko-KR',
+          maxResults: 1,
+          partialResults: true,
+          popup: false,
+        });
+        if (!valid()) void SpeechRecognition.stop().catch(() => undefined);
         return;
       }
-      const w = window as unknown as {
-        SpeechRecognition?: new () => Recognition;
-        webkitSpeechRecognition?: new () => Recognition;
-      };
-      const C = w.SpeechRecognition ?? w.webkitSpeechRecognition;
       if (!C) throw Error();
-      const begin = () => {
-        if (!valid()) return;
-        const r = new C(),
-          base = latest.current;
-        rec.current = r;
-        r.lang = 'ko-KR';
-        r.continuous = true;
-        r.interimResults = true;
-        r.onresult = (e) => {
-          if (!valid()) return;
-          retry.current = 0;
-          let all = '';
-          for (let i = 0; i < e.results.length; i++)
-            all = join(all, e.results[i][0]?.transcript ?? '');
-          update(join(base, all));
-        };
-        r.onerror = (e) => {
-          if (!valid()) return;
-          if (
-            e.error === 'not-allowed' ||
-            e.error === 'service-not-allowed' ||
-            e.error === 'audio-capture'
-          )
-            fail('마이크 권한을 확인해주세요. 적어서 계속할 수 있어요.');
-        };
-        r.onend = () => schedule(begin);
-        try {
-          r.start();
-          setStatus('listening');
-        } catch {
-          schedule(begin);
-        }
-      };
-      begin();
+      session.current = createWebDictation(C, base, {
+        text: update,
+        status: (next) => {
+          if (generation.current === id) setStatus(next);
+        },
+        ended: () => {
+          if (generation.current === id) {
+            active.current = false;
+            session.current = null;
+          }
+        },
+        error: (code) => {
+          if (generation.current !== id) return;
+          if (code === 'no-speech') {
+            error.current(
+              '말소리가 들리지 않았어요. 다시 누르거나 키보드로 이어주세요.',
+            );
+            return;
+          }
+          setEnvironment({ ...detected, keyboardOnly: true });
+          error.current(
+            '이 브라우저에서 음성을 연결하지 못했어요. 권한을 반복 요청하지 않고 키보드 입력으로 전환했어요. 키보드의 마이크로 말할 수도 있어요.',
+          );
+        },
+      });
+      session.current.start();
     } catch {
-      if (valid())
-        fail('이 환경에서 음성을 시작하지 못했어요. 적어서 이어가주세요.');
+      if (valid()) {
+        stop();
+        setEnvironment({ ...detected, keyboardOnly: true });
+        error.current(
+          '음성을 시작하지 못했어요. 키보드의 마이크나 직접 입력으로 이어주세요.',
+        );
+      }
     }
   }
   useEffect(() => {
     if (status !== 'listening') return;
-    const id = setInterval(() => setSeconds((s) => s + 1), 1000);
-    return () => clearInterval(id);
+    const timer = setInterval(() => setSeconds((s) => s + 1), 1000);
+    return () => clearInterval(timer);
   }, [status]);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    const cancel = () => {
       active.current = false;
       generation.current++;
-      if (timer.current) clearTimeout(timer.current);
-      if (rec.current) {
-        rec.current.onend = null;
-        rec.current.onresult = null;
-        rec.current.stop();
-      }
-      if (Capacitor.isNativePlatform()) {
+      session.current?.cancel();
+      session.current = null;
+      for (const listener of listeners.current.splice(0))
+        void listener.remove().catch(() => undefined);
+      if (Capacitor.isNativePlatform())
         void SpeechRecognition.stop().catch(() => undefined);
-        void SpeechRecognition.removeAllListeners().catch(() => undefined);
+    };
+    const hide = () => {
+      if (document.visibilityState === 'hidden') {
+        cancel();
+        setStatus('idle');
       }
-    },
-    [],
-  );
-  return { status, seconds, start, stop };
+    };
+    const leave = () => {
+      cancel();
+      setStatus('idle');
+    };
+    window.addEventListener('pagehide', leave);
+    document.addEventListener('visibilitychange', hide);
+    return () => {
+      cancel();
+      window.removeEventListener('pagehide', leave);
+      document.removeEventListener('visibilitychange', hide);
+    };
+  }, []);
+  return { status, seconds, start, stop, finish, ...environment };
 }
