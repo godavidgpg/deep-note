@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Quote } from 'lucide-react';
 
 const cafe =
@@ -61,6 +61,15 @@ const scenarios = [
 export function ExperienceDemo({ onStart }: { onStart: () => void }) {
   const [step, setStep] = useState(0);
   const [scenario, setScenario] = useState(0);
+  const scene = useRef<HTMLElement | null>(null);
+  const previousStep = useRef(step);
+  useEffect(() => {
+    if (previousStep.current !== step) {
+      scene.current?.focus({ preventScroll: true });
+      scene.current?.scrollIntoView({ block: 'start' });
+      previousStep.current = step;
+    }
+  }, [step]);
   const s = scenarios[scenario];
   return (
     <div className="experience-demo">
@@ -79,7 +88,12 @@ export function ExperienceDemo({ onStart }: { onStart: () => void }) {
         )}
       </ol>
       {step === 0 ? (
-        <section className="demo-scene">
+        <section
+          className="demo-scene"
+          ref={scene}
+          tabIndex={-1}
+          aria-label="체험용 경험 원문"
+        >
           <h3>대단한 경력 대신, 직접 한 일이 남아 있어요.</h3>
           <div className="demo-records">
             <article>
@@ -94,7 +108,12 @@ export function ExperienceDemo({ onStart }: { onStart: () => void }) {
           <p>어떤 문항을 준비하느냐에 따라 추천할 경험과 강조점이 달라져요.</p>
         </section>
       ) : (
-        <section className="demo-scene">
+        <section
+          className="demo-scene"
+          ref={scene}
+          tabIndex={-1}
+          aria-label={step === 1 ? '문항별 경험 추천' : '관점별 초안 예시'}
+        >
           <fieldset className="demo-question-picker">
             <legend>준비할 문항을 골라보세요</legend>
             <div>
