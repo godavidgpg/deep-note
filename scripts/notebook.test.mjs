@@ -28,6 +28,78 @@ const lib = await import(
 );
 const { newNote, readNotes, verifiedSynthesis, toMarkdown } = lib;
 
+test('selected angle survives storage and reaches draft input without becoming evidence', () => {
+  const context = {
+    ...career.EMPTY_CONTEXT,
+    question: '고객의 불편을 해결한 경험',
+    angle: '고객이 선택할 때 필요한 정보를 안내한 과정',
+  };
+  assert.deepEqual(career.readContext(JSON.stringify(context)), context);
+  const prepared = career.prepareCareer({
+    action: 'draft',
+    ...context,
+    notes: [
+      {
+        id: 'cafe',
+        title: '안내 카드',
+        answers: ['단맛 안내 카드를 만들었어.'],
+      },
+    ],
+  });
+  assert.equal(prepared.input.context.angle, context.angle);
+  assert.deepEqual(prepared.input.notes[0].answers, [
+    '단맛 안내 카드를 만들었어.',
+  ]);
+  assert.match(prepared.system, /사실 근거가 아니다/);
+  assert.equal(
+    career.prepareCareer({
+      action: 'draft',
+      ...context,
+      angle: '가'.repeat(301),
+      notes: prepared.notes,
+    }),
+    undefined,
+  );
+  assert.equal(
+    career.readContext(JSON.stringify({ ...context, angle: 123 })),
+    undefined,
+  );
+});
+
+test('changing question or source clears the previous angle, changing length does not', () => {
+  const context = {
+    ...career.EMPTY_CONTEXT,
+    question: '고객 경험',
+    angle: '안내 방식을 개선한 행동',
+  };
+  assert.equal(
+    career.retainAngle(context, { ...context, question: '협업 경험' }).angle,
+    undefined,
+  );
+  assert.equal(
+    career.retainAngle(context, { ...context, job: '다른 직무' }).angle,
+    undefined,
+  );
+  assert.equal(
+    career.retainAngle(context, { ...context, limit: 500 }).angle,
+    context.angle,
+  );
+  const note = {
+    ...newNote('experience', ''),
+    complete: true,
+    answers: ['카드를 만들었어.'],
+    application: context,
+  };
+  assert.equal(
+    lib.editAnswer(note, 0, '카드를 만드는 일을 도왔어.').application.angle,
+    undefined,
+  );
+  assert.equal(
+    lib.addFollowUp(note, '무엇을 했어?', '문구를 수정했어.').application.angle,
+    undefined,
+  );
+});
+
 test('review becomes stale when the source or interpretation changes', () => {
   const n = {
     ...newNote('project', ''),

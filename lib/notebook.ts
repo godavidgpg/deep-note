@@ -251,6 +251,9 @@ export function addFollowUp(n: Note, question: string, answer: string): Note {
       { lens: '추가로 확인한 이야기', text: question.trim() },
     ],
     answers: [...n.answers, answer.trim()],
+    application: n.application
+      ? { ...n.application, angle: undefined }
+      : undefined,
     synthesis: undefined,
     career: undefined,
     reviewedKey: undefined,
@@ -298,6 +301,9 @@ export function editAnswer(n: Note, index: number, text: string): Note {
   return {
     ...n,
     answers: n.answers.map((a, i) => (i === index ? text : a)),
+    application: n.application
+      ? { ...n.application, angle: undefined }
+      : undefined,
     synthesis: undefined,
     career: undefined,
     reviewedKey: undefined,

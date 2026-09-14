@@ -121,6 +121,8 @@ export default function Home() {
   function updateNote(patch: Partial<Note>) {
     if (!activeId) return;
     setSaved(false);
+    if (patch.answers)
+      setApplicationContext((c) => (c ? { ...c, angle: undefined } : c));
     setNotes((v) =>
       v.map((n) =>
         n.id === activeId
@@ -128,7 +130,13 @@ export default function Home() {
               ...n,
               ...patch,
               ...(patch.answers
-                ? { career: undefined, reviewedKey: undefined }
+                ? {
+                    career: undefined,
+                    reviewedKey: undefined,
+                    application: n.application
+                      ? { ...n.application, angle: undefined }
+                      : undefined,
+                  }
                 : {}),
               updated: new Date().toISOString(),
             }
@@ -662,7 +670,20 @@ export default function Home() {
             onContextChange={setSupportContext}
             onBack={library}
             onCreate={() => begin('experience')}
+            onDemo={() => setSample(true)}
             onChoose={(n, context) => {
+              setSaved(false);
+              setNotes((prev) =>
+                prev.map((item) =>
+                  item.id === n.id
+                    ? {
+                        ...item,
+                        application: context,
+                        updated: new Date().toISOString(),
+                      }
+                    : item,
+                ),
+              );
               open(n);
               setApplicationContext(context);
             }}
@@ -1243,9 +1264,13 @@ export default function Home() {
                   <ChevronDown size={20} />
                 </summary>
                 <DraftPanel
-                  key={note.id}
+                  key={`${note.id}-${JSON.stringify(note.answers)}`}
                   note={note}
                   initialContext={applicationContext}
+                  onContextChange={(context) => {
+                    setApplicationContext(context);
+                    updateNote({ application: context });
+                  }}
                   onSave={(career) => {
                     const current = notesRef.current.find(
                       (n) => n.id === note.id,
@@ -1260,7 +1285,12 @@ export default function Home() {
                       prev.map((n) =>
                         n.id === note.id &&
                         JSON.stringify(n.answers) === career.sourceKey
-                          ? { ...n, career, updated: new Date().toISOString() }
+                          ? {
+                              ...n,
+                              career,
+                              application: career.context,
+                              updated: new Date().toISOString(),
+                            }
                           : n,
                       ),
                     );
@@ -1614,14 +1644,14 @@ export default function Home() {
         </Dialog>
         <Dialog open={sample} onOpenChange={setSample}>
           <DialogContent className="note-dialog">
-            <DialogTitle>작은 선택이 나를 설명하는 근거로</DialogTitle>
+            <DialogTitle>어떤 경험을, 어떤 관점으로 쓸까요?</DialogTitle>
             <DialogDescription>
-              장면 → 질문 → 근거 카드의 흐름을 직접 살펴보세요.
+              문항을 바꾸며 추천 경험과 강조할 관점의 차이를 살펴보세요.
             </DialogDescription>
             <ExperienceDemo
               onStart={() => {
                 setSample(false);
-                begin('project');
+                begin('experience');
               }}
             />
           </DialogContent>

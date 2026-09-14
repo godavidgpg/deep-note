@@ -18,7 +18,10 @@ export function PromptStart({
       <h1>
         이 질문에 쓸<br />내 경험을 찾아볼까요?
       </h1>
-      <p>작은 경험도 괜찮아요. 직접 한 일과 확인한 사실부터 꺼내요.</p>
+      <p>
+        저장한 경험에서 문항에 맞는 소재와 강조할 관점을 찾아요. 아직 기록이
+        없다면 작은 경험 하나부터 꺼내보세요.
+      </p>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -42,10 +45,15 @@ export function PromptStart({
       </form>
       <div className="prompt-start-footer">
         <span>로그인 없이 시작 · 이 브라우저에 저장</span>
-        <button className="text-button" onClick={onDemo}>
-          <BookOpen size={16} /> 예시 체험
-        </button>
       </div>
+      <button className="demo-entry" onClick={onDemo}>
+        <BookOpen size={22} aria-hidden="true" />
+        <span>
+          <strong>카페 알바 경험도 자소서 소재가 될까요?</strong>
+          <small>입력 없이 체험 · 문항별 경험 추천과 관점 비교</small>
+        </span>
+        <ArrowRight size={20} aria-hidden="true" />
+      </button>
     </section>
   );
 }

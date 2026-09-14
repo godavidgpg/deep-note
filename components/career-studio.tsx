@@ -18,6 +18,7 @@ import {
   STAR_LABELS,
   verifyDraft,
   verifyMatches,
+  retainAngle,
   type CareerContext,
   type SavedDraft,
   type Star,
@@ -41,6 +42,9 @@ async function generate(
         action,
         job: context.job,
         question: context.question,
+        ...(action === 'draft' && context.angle
+          ? { angle: context.angle }
+          : {}),
         limit: action === 'match' ? 700 : context.limit,
         notes: notes.map((n) => ({
           id: n.id,
@@ -89,10 +93,12 @@ export function DraftPanel({
   note,
   onSave,
   initialContext,
+  onContextChange,
 }: {
   note: Note;
   onSave: (draft: SavedDraft) => boolean;
   initialContext?: CareerContext;
+  onContextChange: (context: CareerContext) => void;
 }) {
   const [context, setContext] = useState<CareerContext>(
       initialContext ?? note.career?.context ?? EMPTY_CONTEXT,
@@ -116,6 +122,12 @@ export function DraftPanel({
       : undefined;
   const changedContext =
     !!draft && JSON.stringify(context) !== JSON.stringify(note.career?.context);
+  function changeContext(next: CareerContext) {
+    const value = retainAngle(context, next);
+    setContext(value);
+    onContextChange(value);
+    setConsent(false);
+  }
   async function run() {
     if (busy) return;
     setBusy(true);
@@ -198,14 +210,29 @@ export function DraftPanel({
         </summary>
         <ContextFields
           value={context}
-          onChange={(v) => {
-            setContext(v);
-            setConsent(false);
-          }}
+          onChange={changeContext}
           disabled={busy}
           onWorking={setParsing}
         />
       </details>
+      <label className="angle-editor">
+        <strong>이 경험에서 강조할 관점</strong>
+        <span>
+          추천받은 방향을 내 의도에 맞게 고쳐보세요. 초안의 전달 순서에
+          반영돼요.
+        </span>
+        <textarea
+          value={context.angle ?? ''}
+          maxLength={300}
+          rows={3}
+          disabled={busy}
+          placeholder="예: 큰 성과보다, 고객의 불편을 발견하고 직접 바꾼 행동을 강조"
+          onChange={(e) => changeContext({ ...context, angle: e.target.value })}
+        />
+        <small>
+          관점은 서술 방향이에요. 결과·수치 등 사실은 경험 원문에서 확인해요.
+        </small>
+      </label>
       <label className="send-consent" htmlFor="draft-consent">
         <Checkbox
           id="draft-consent"
@@ -214,8 +241,8 @@ export function DraftPanel({
           disabled={busy}
         />
         <span>
-          이 노트의 답변과 입력한 공고·문항을 Gemini에 보내는 데 동의해요. 무료
-          API 입력은 제품 개선에 사용될 수 있어요.
+          이 노트의 답변과 입력한 공고·문항·관점을 Gemini에 보내는 데 동의해요.
+          무료 API 입력은 제품 개선에 사용될 수 있어요.
         </span>
       </label>
       <p className="small">
@@ -260,8 +287,8 @@ export function DraftPanel({
           </p>
           {changedContext && (
             <p className="notice">
-              아래는 이전 조건으로 만든 초안이에요. 입력한 새 공고·문항은 아직
-              반영되지 않았어요.
+              아래는 이전 조건으로 만든 초안이에요. 입력한 새 공고·문항·관점은
+              아직 반영되지 않았어요.
             </p>
           )}
           <Tabs defaultValue="star" className="career-tabs">
@@ -339,6 +366,7 @@ export function CareerStudio({
   initialContext,
   onContextChange,
   onCreate,
+  onDemo,
 }: {
   notes: Note[];
   onBack: () => void;
@@ -346,6 +374,7 @@ export function CareerStudio({
   initialContext: CareerContext;
   onContextChange: (context: CareerContext) => void;
   onCreate: () => void;
+  onDemo: () => void;
 }) {
   const [context, setContext] = useState<CareerContext>(initialContext),
     [selected, setSelected] = useState<string[]>([]),
@@ -418,7 +447,10 @@ export function CareerStudio({
         <br />
         어떤 경험을 꺼낼까요?
       </h1>
-      <p>공고의 요구와 내 행동 사이에 실제 연결점이 있는지 찾아요.</p>
+      <p>문항에 답할 경험을 고르고, 그 안에서 강조할 행동과 판단을 찾아요.</p>
+      <button className="text-button" onClick={onDemo}>
+        문항에 따라 달라지는 추천 체험하기
+      </button>
       <ContextFields
         value={context}
         onChange={changeContext}
@@ -535,7 +567,7 @@ export function CareerStudio({
       )}
       {result && (
         <section className="recommendations">
-          <h2>추천 결과</h2>
+          <h2>이 문항에 꺼낼 경험과 관점</h2>
           <p>{result.message}</p>
           {result.matches.map((m, i) => {
             const n = chosen.find((n) => n.id === m.noteId);
@@ -553,15 +585,19 @@ export function CareerStudio({
                   <strong>공고·문항의 요구</strong>
                   <br />“{m.requirement}”
                 </p>
-                <p>{m.reason}</p>
+                <p>
+                  <strong>이 경험을 추천하는 이유</strong>
+                  <br />
+                  {m.reason}
+                </p>
                 {m.evidence.map((e, j) => (
                   <blockquote key={j}>
                     {e.quote}
                     <small>답변 {e.answerIndex + 1} 원문</small>
                   </blockquote>
                 ))}
-                <p>
-                  <strong>이렇게 풀어보기</strong>
+                <p className="match-angle">
+                  <strong>초안에서 강조할 관점</strong>
                   <br />
                   {m.angle}
                 </p>
@@ -575,9 +611,9 @@ export function CareerStudio({
                 )}
                 <button
                   className="secondary"
-                  onClick={() => onChoose(n, { ...context })}
+                  onClick={() => onChoose(n, { ...context, angle: m.angle })}
                 >
-                  이 경험으로 초안 준비 <ArrowRight size={17} />
+                  이 경험·관점으로 초안 준비 <ArrowRight size={17} />
                 </button>
               </article>
             );
