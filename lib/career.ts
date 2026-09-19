@@ -82,10 +82,57 @@ export type Draft = {
   checks: string[];
 };
 export type SavedDraft = Draft & {
+  id?: string;
   sourceKey: string;
   context: CareerContext;
   created: string;
 };
+export const DRAFT_HISTORY_LIMIT = 20;
+export function draftIdentity(draft: SavedDraft) {
+  return draft.id ?? `legacy-${draft.created}`;
+}
+export function readSavedDraft(value: unknown): SavedDraft | undefined {
+  if (
+    !object(value) ||
+    typeof value.sourceKey !== 'string' ||
+    value.sourceKey.length > 130000 ||
+    typeof value.created !== 'string' ||
+    !Number.isFinite(Date.parse(value.created)) ||
+    (value.id !== undefined && (!short(value.id, 100) || !value.id))
+  )
+    return;
+  try {
+    const answers: unknown = JSON.parse(value.sourceKey);
+    if (
+      !Array.isArray(answers) ||
+      answers.length < 1 ||
+      answers.length > 8 ||
+      !answers.every((a) => typeof a === 'string' && a.length <= 12000) ||
+      answers.join('').length > 60000
+    )
+      return;
+    const draft = verifyDraft(value, answers as string[]);
+    const context = readContext(JSON.stringify(value.context));
+    if (!draft || !context) return;
+    return {
+      ...draft,
+      context,
+      sourceKey: value.sourceKey,
+      created: value.created,
+      ...(typeof value.id === 'string' ? { id: value.id } : {}),
+    };
+  } catch {
+    return;
+  }
+}
+export function draftHistory(history: SavedDraft[] = [], current?: SavedDraft) {
+  const all = new Map<string, SavedDraft>();
+  for (const item of [...history, ...(current ? [current] : [])]) {
+    const valid = readSavedDraft(item);
+    if (valid) all.set(draftIdentity(valid), valid);
+  }
+  return [...all.values()];
+}
 export type Candidate = { id: string; title: string; answers: string[] };
 export type Match = {
   noteId: string;

@@ -28,6 +28,139 @@ const lib = await import(
 );
 const { newNote, readNotes, verifiedSynthesis, toMarkdown } = lib;
 
+function applicationDraft(id, answers, question = '문제 해결') {
+  const draft = career.verifyDraft(
+    {
+      star: {
+        action: {
+          text: answers[0],
+          evidence: [{ quote: answers[0], answerIndex: 0 }],
+        },
+      },
+      essay: `초안 ${id}`,
+      interview: `면접 ${id}`,
+      checks: [],
+    },
+    answers,
+  );
+  return {
+    ...draft,
+    id,
+    sourceKey: JSON.stringify(answers),
+    context: { ...career.EMPTY_CONTEXT, question, angle: '직접 한 행동' },
+    created: '2026-09-16T03:00:00.000Z',
+  };
+}
+
+test('different application drafts persist and editing one cannot overwrite another', () => {
+  const note = {
+    ...newNote('experience', ''),
+    complete: true,
+    answers: ['안내 카드를 만들었어.'],
+  };
+  const a = applicationDraft('a', note.answers);
+  const b = applicationDraft('b', note.answers, '주도성');
+  const first = lib.saveCareerDraft(note, a);
+  const second = lib.saveCareerDraft(first, b);
+  assert.equal(second.drafts.length, 2);
+  assert.equal(second.drafts[0].essay, a.essay);
+  const edited = lib.saveCareerDraft(second, {
+    ...a,
+    essay: '내가 직접 수정한 첫 초안',
+  });
+  assert.equal(edited.drafts.length, 2);
+  assert.equal(edited.drafts[1].essay, b.essay);
+  assert.equal(edited.career.essay, '내가 직접 수정한 첫 초안');
+  assert.deepEqual(readNotes(JSON.stringify([edited]))[0], edited);
+});
+
+test('editing experience archives legacy draft with its old source and prevents stale restore', () => {
+  const answers = ['안내 카드를 만들었어.'];
+  const legacy = applicationDraft(undefined, answers);
+  const note = {
+    ...newNote('experience', ''),
+    complete: true,
+    answers,
+    career: legacy,
+  };
+  const edited = lib.editAnswer(note, 0, '안내 카드 문구만 작성했어.');
+  assert.equal(edited.career, undefined);
+  assert.equal(edited.drafts.length, 1);
+  assert.deepEqual(JSON.parse(edited.drafts[0].sourceKey), answers);
+  assert.equal(lib.saveCareerDraft(edited, legacy), undefined);
+  assert.ok(career.readSavedDraft(edited.drafts[0]));
+});
+
+test('history capacity rejects a new draft without deleting any, but permits editing existing', () => {
+  const answers = ['안내 카드를 만들었어.'];
+  const drafts = Array.from({ length: career.DRAFT_HISTORY_LIMIT }, (_, i) =>
+    applicationDraft(String(i), answers),
+  );
+  const note = { ...newNote('experience', ''), answers, drafts };
+  assert.equal(
+    lib.saveCareerDraft(note, applicationDraft('overflow', answers)),
+    undefined,
+  );
+  const edited = lib.saveCareerDraft(note, { ...drafts[0], essay: '수정' });
+  assert.equal(edited.drafts.length, career.DRAFT_HISTORY_LIMIT);
+  assert.equal(edited.drafts[0].essay, '수정');
+  assert.equal(note.drafts[0].essay, '초안 0');
+});
+
+test('historical draft validates against its own snapshot and rejects malformed source', () => {
+  const draft = applicationDraft('one', ['안내 카드를 만들었어.']);
+  assert.equal(
+    career.readSavedDraft({ ...draft, sourceKey: '[invalid' }),
+    undefined,
+  );
+  assert.equal(
+    career.readSavedDraft({
+      ...draft,
+      sourceKey: JSON.stringify(['전혀 다른 원문']),
+    }),
+    undefined,
+  );
+  assert.equal(
+    career.readSavedDraft({ ...draft, id: 'x'.repeat(101) }),
+    undefined,
+  );
+});
+
+test('backup roundtrip keeps multiple questions and historical source snapshots', async () => {
+  const backupSource = readFileSync(
+    new URL('../lib/backup.ts', import.meta.url),
+    'utf8',
+  )
+    .replace(
+      "'./notebook'",
+      JSON.stringify(
+        `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`,
+      ),
+    )
+    .replace("'./career'", JSON.stringify(careerUrl));
+  const backupCode = ts.transpileModule(backupSource, {
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.ESNext,
+    },
+  }).outputText;
+  const backup = await import(
+    `data:text/javascript;base64,${Buffer.from(backupCode).toString('base64')}`
+  );
+  const answers = ['안내 카드를 만들었어.'];
+  let note = { ...newNote('experience', ''), complete: true, answers };
+  note = lib.saveCareerDraft(note, applicationDraft('a', answers));
+  note = lib.saveCareerDraft(note, applicationDraft('b', answers, '주도성'));
+  note = lib.editAnswer(note, 0, '카드 문구를 작성했어.');
+  const restored = backup.parseBackup(
+    backup.createBackup([note], career.EMPTY_CONTEXT),
+  );
+  assert.equal(restored.notes[0].drafts.length, 2);
+  assert.deepEqual(JSON.parse(restored.notes[0].drafts[0].sourceKey), answers);
+  assert.equal(restored.notes[0].drafts[1].context.question, '주도성');
+  assert.equal(restored.notes[0].career, undefined);
+});
+
 test('selected angle survives storage and reaches draft input without becoming evidence', () => {
   const context = {
     ...career.EMPTY_CONTEXT,
@@ -439,6 +572,7 @@ test('API validates input, daily cap, structured questions and summary with mock
     allowance = true,
     reply = {
       focus: 'reason',
+      question: '알림을 빼기로 정할 때 가장 중요하게 본 건 뭐였어?',
       quote: '알림을 뺐어.',
       answerIndex: 0,
     };
@@ -453,7 +587,9 @@ test('API validates input, daily cap, structured questions and summary with mock
     },
   };
   const savedFetch = globalThis.fetch;
-  globalThis.fetch = async () => {
+  let sent;
+  globalThis.fetch = async (_url, options) => {
+    sent = JSON.parse(options.body);
     calls++;
     return Response.json({
       candidates: [{ content: { parts: [{ text: JSON.stringify(reply) }] } }],
@@ -533,6 +669,28 @@ test('API validates input, daily cap, structured questions and summary with mock
     assert.equal(q.status, 200);
     assert.equal((await q.json()).lens, '결정의 기준');
     assert.equal(calls, 1);
+    assert.deepEqual(JSON.parse(sent.contents[0].parts[0].text).history, [
+      {
+        answerIndex: 0,
+        question: input.questions[0],
+        answer: input.answers[0],
+      },
+    ]);
+    const longAnswer =
+      '앞'.repeat(1100) + '중간에서 직접 확인한 사실' + '뒤'.repeat(700);
+    await POST(
+      request({
+        ...input,
+        answers: [input.answers[0], longAnswer],
+        questions: [input.questions[0], '추가 질문?'],
+        role: '기획',
+        targetQuestion: '문제 해결 경험?',
+      }),
+    );
+    const fullContext = JSON.parse(sent.contents[0].parts[0].text);
+    assert.equal(fullContext.history[1].answer, longAnswer);
+    assert.equal(fullContext.targetQuestion, '문제 해결 경험?');
+    assert.equal(fullContext.targetRole, '기획');
     reply = {
       headline: '알림 제외',
       insights: [{ label: '선택', quote: '알림을 뺐어.', answerIndex: 0 }],
@@ -610,20 +768,34 @@ test('API validates input, daily cap, structured questions and summary with mock
   }
 });
 
-test('grounded questions do not repeat lenses or accept invented anchors', () => {
+test('generated questions preserve natural wording and reject duplicate questions or invented anchors', () => {
   const answers = [
     '친구들이 신청 버튼 위치를 물어서 흐름을 수정했어. 아직 배포 전이야.',
   ];
   const result = lib.groundedQuestion(
-    { focus: 'reason', quote: '흐름을 수정했어.', answerIndex: 0 },
+    {
+      focus: 'reason',
+      quote: '흐름을 수정했어.',
+      answerIndex: 0,
+      question: '신청 흐름을 고칠 때 가장 먼저 바꾼 건 뭐였어?',
+    },
     answers,
     [],
   );
   assert.ok(result);
+  assert.equal(
+    result.question,
+    '신청 흐름을 고칠 때 가장 먼저 바꾼 건 뭐였어?',
+  );
   assert.doesNotMatch(result.question, /망설|버튼.*바꾸/);
   assert.equal(
     lib.groundedQuestion(
-      { focus: 'reason', quote: '망설였어', answerIndex: 0 },
+      {
+        focus: 'reason',
+        quote: '망설였어',
+        answerIndex: 0,
+        question: '신청 흐름을 어떻게 바꿨어?',
+      },
       answers,
       [],
     ),
@@ -631,7 +803,12 @@ test('grounded questions do not repeat lenses or accept invented anchors', () =>
   );
   assert.equal(
     lib.groundedQuestion(
-      { focus: 'reason', quote: '흐름을 수정했어.', answerIndex: 0 },
+      {
+        focus: 'reason',
+        quote: '흐름을 수정했어.',
+        answerIndex: 0,
+        question: result.question,
+      },
       answers,
       [result.question],
     ),
@@ -678,6 +855,13 @@ test('backup preserves drafts and divergent copies without overwriting local rec
   assert.equal(parsed.notes[0].text, n.text);
   assert.equal(parsed.context.question, context.question);
   assert.equal(backup.mergeBackup([n], parsed.notes).length, 1);
+  const legacy = {
+    ...n,
+    answers: ['카드를 만들었어.'],
+    career: applicationDraft(undefined, ['카드를 만들었어.']),
+  };
+  const restored = backup.parseBackup(backup.createBackup([legacy], context));
+  assert.equal(backup.mergeBackup([legacy], restored.notes).length, 1);
   const merged = backup.mergeBackup(
     [n],
     [{ ...n, text: '다른 기기에서 수정' }],

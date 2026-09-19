@@ -39,6 +39,7 @@ import {
   findNotes,
   editAnswer,
   addFollowUp,
+  saveCareerDraft,
   isReviewed,
   reviewKey,
   newNote,
@@ -55,7 +56,13 @@ import {
 } from '@/lib/notebook';
 import { useDictation } from '@/lib/use-dictation';
 import { CareerStudio, DraftPanel } from '@/components/career-studio';
-import { EMPTY_CONTEXT, readContext, type CareerContext } from '@/lib/career';
+import {
+  EMPTY_CONTEXT,
+  readContext,
+  draftHistory,
+  draftIdentity,
+  type CareerContext,
+} from '@/lib/career';
 import { ExperienceDemo } from '@/components/experience-demo';
 import { EvidenceReview } from '@/components/evidence-review';
 import { PromptStart } from '@/components/prompt-start';
@@ -132,6 +139,7 @@ export default function Home() {
               ...(patch.answers
                 ? {
                     career: undefined,
+                    drafts: draftHistory(patch.drafts ?? n.drafts, n.career),
                     reviewedKey: undefined,
                     application: n.application
                       ? { ...n.application, angle: undefined }
@@ -692,6 +700,7 @@ export default function Home() {
           <section className="home screen-enter">
             {homeTab === 'record' && (
               <PromptStart
+                experienceCount={notes.filter((n) => n.complete).length}
                 question={supportContext.question}
                 onChange={(question) =>
                   setSupportContext((context) => ({
@@ -1193,7 +1202,6 @@ export default function Home() {
                 onChange={(value) =>
                   updateNote({
                     synthesis: value,
-                    career: undefined,
                     reviewedKey: undefined,
                   })
                 }
@@ -1280,21 +1288,37 @@ export default function Home() {
                       JSON.stringify(current.answers) !== career.sourceKey
                     )
                       return false;
+                    if (!saveCareerDraft(current, career)) return false;
                     setSaved(false);
                     setNotes((prev) =>
                       prev.map((n) =>
                         n.id === note.id &&
                         JSON.stringify(n.answers) === career.sourceKey
-                          ? {
-                              ...n,
-                              career,
-                              application: career.context,
-                              updated: new Date().toISOString(),
-                            }
+                          ? (saveCareerDraft(n, career) ?? n)
                           : n,
                       ),
                     );
                     return true;
+                  }}
+                  onDeleteDraft={(id) => {
+                    setSaved(false);
+                    setNotes((prev) =>
+                      prev.map((n) =>
+                        n.id !== note.id
+                          ? n
+                          : {
+                              ...n,
+                              drafts: draftHistory(n.drafts, n.career).filter(
+                                (d) => draftIdentity(d) !== id,
+                              ),
+                              career:
+                                n.career && draftIdentity(n.career) === id
+                                  ? undefined
+                                  : n.career,
+                              updated: new Date().toISOString(),
+                            },
+                      ),
+                    );
                   }}
                 />
               </details>
@@ -1302,7 +1326,7 @@ export default function Home() {
             <section className="originals">
               <div className="section-heading">
                 <h2>내가 말한 원문</h2>
-                <span>수정하면 AI 초안은 해제돼요</span>
+                <span>수정 전 초안은 당시 원문과 함께 보관돼요</span>
               </div>
               {note.answers.map((a, i) => (
                 <details id={`answer-${i}`} key={i}>

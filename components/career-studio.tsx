@@ -19,6 +19,9 @@ import {
   verifyDraft,
   verifyMatches,
   retainAngle,
+  draftHistory,
+  draftIdentity,
+  DRAFT_HISTORY_LIMIT,
   type CareerContext,
   type SavedDraft,
   type Star,
@@ -94,11 +97,13 @@ export function DraftPanel({
   onSave,
   initialContext,
   onContextChange,
+  onDeleteDraft,
 }: {
   note: Note;
   onSave: (draft: SavedDraft) => boolean;
   initialContext?: CareerContext;
   onContextChange: (context: CareerContext) => void;
+  onDeleteDraft: (id: string) => void;
 }) {
   const [context, setContext] = useState<CareerContext>(
       initialContext ?? note.career?.context ?? EMPTY_CONTEXT,
@@ -122,6 +127,8 @@ export function DraftPanel({
       : undefined;
   const changedContext =
     !!draft && JSON.stringify(context) !== JSON.stringify(note.career?.context);
+  const history = draftHistory(note.drafts, note.career);
+  const historyFull = history.length >= DRAFT_HISTORY_LIMIT;
   function changeContext(next: CareerContext) {
     const value = retainAngle(context, next);
     setContext(value);
@@ -129,7 +136,7 @@ export function DraftPanel({
     setConsent(false);
   }
   async function run() {
-    if (busy) return;
+    if (busy || historyFull) return;
     setBusy(true);
     setNotice('');
     const ctl = new AbortController();
@@ -146,6 +153,7 @@ export function DraftPanel({
         );
       if (live.current) {
         const saved = onSave({
+          id: crypto.randomUUID(),
           ...result,
           sourceKey: JSON.stringify(note.answers),
           context: { ...context },
@@ -153,7 +161,7 @@ export function DraftPanel({
         });
         setNotice(
           saved
-            ? '초안을 이 경험 노트에 저장했어요. 사실과 문항 적합성을 확인한 뒤 사용해주세요.'
+            ? '새 초안을 보관했어요. 이전 문항의 초안도 그대로 남아 있어요.'
             : '분석 중 원문이 바뀌어 초안을 저장하지 않았어요. 수정한 원문으로 다시 생성해주세요.',
         );
       }
@@ -202,8 +210,98 @@ export function DraftPanel({
   return (
     <section className="career-panel">
       <span className="eyebrow">EXPERIENCE → APPLICATION</span>
-      <h2>면접·자소서로 옮겨 쓰기</h2>
-      <p>말한 사실은 그대로, 전달 순서와 문장을 다듬어요.</p>
+      <h2>경험 하나, 문항에 맞는 여러 초안</h2>
+      <p>원문은 지키고, 지원할 문항마다 관점과 문장을 따로 보관해요.</p>
+      {history.length > 0 && (
+        <details className="draft-history">
+          <summary>
+            보관한 문항별 초안 <strong>{history.length}</strong>
+          </summary>
+          <p className="small">
+            각 초안에는 그때의 문항·관점·경험 원문이 함께 남아요. 원문이 바뀐
+            초안은 참고용으로 볼 수 있어요.
+          </p>
+          {[...history].reverse().map((d) => {
+            const currentSource = d.sourceKey === JSON.stringify(note.answers);
+            return (
+              <details key={draftIdentity(d)} className="history-item">
+                <summary>
+                  <span>
+                    {d.context.posting?.company || '지원 문항'} ·{' '}
+                    {d.context.question || '문항 없이 정리'}
+                    <small>
+                      {new Date(d.created).toLocaleString('ko-KR')} ·{' '}
+                      {currentSource
+                        ? '현재 원문과 일치'
+                        : '원문 변경 · 다시 검토 필요'}
+                    </small>
+                  </span>
+                </summary>
+                {d.context.angle && (
+                  <p className="match-angle">
+                    <strong>그때 선택한 관점</strong>
+                    <br />
+                    {d.context.angle}
+                  </p>
+                )}
+                <p className="history-essay">{d.essay}</p>
+                <details>
+                  <summary>이 초안을 만든 원문</summary>
+                  {(JSON.parse(d.sourceKey) as string[]).map((answer, i) => (
+                    <blockquote key={i}>
+                      {answer}
+                      <small>답변 {i + 1}</small>
+                    </blockquote>
+                  ))}
+                </details>
+                <div className="draft-actions">
+                  <button
+                    className="secondary"
+                    disabled={busy || !currentSource}
+                    onClick={() => {
+                      if (onSave(d)) {
+                        setContext(d.context);
+                        onContextChange(d.context);
+                        setConsent(false);
+                        setNotice(
+                          '보관한 초안을 편집 영역에 불러왔어요. 다른 초안은 유지돼요.',
+                        );
+                      }
+                    }}
+                  >
+                    이 초안 이어서 수정
+                  </button>
+                  <button
+                    className="secondary"
+                    onClick={() =>
+                      download(
+                        `문항: ${d.context.question}\n관점: ${d.context.angle || ''}\n\n${d.essay}\n\n작성 당시 원문\n${(JSON.parse(d.sourceKey) as string[]).join('\n\n')}`,
+                        'saved-draft',
+                      )
+                    }
+                  >
+                    초안·원문 받기
+                  </button>
+                  <button
+                    className="text-button"
+                    disabled={busy}
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          '이 보관 초안을 삭제할까요? 경험 원문과 다른 초안은 유지돼요.',
+                        )
+                      )
+                        onDeleteDraft(draftIdentity(d));
+                    }}
+                  >
+                    이 초안 삭제
+                  </button>
+                </div>
+              </details>
+            );
+          })}
+        </details>
+      )}
       <details className="career-context" open={!!initialContext}>
         <summary>
           맞출 공고·문항 입력 <span>선택</span>
@@ -246,14 +344,14 @@ export function DraftPanel({
         </span>
       </label>
       <p className="small">
-        생성 1회가 공용 한도에 포함돼요. 재생성하면 이 노트의 기존 초안을
-        교체해요. 긴 답변은 앞뒤 핵심 구간을 분석하며, 전체 원문은 노트에
-        보존돼요.
+        생성 1회가 공용 한도에 포함돼요. 새로 생성해도 기존 초안은 보관돼요. 긴
+        답변은 앞뒤 핵심 구간을 분석하며, 전체 원문은 노트에 보존돼요.
       </p>
       <button
         className="primary"
         disabled={
           busy ||
+          historyFull ||
           parsing ||
           !consent ||
           !validLimit ||
@@ -273,6 +371,13 @@ export function DraftPanel({
             ? '이 조건으로 다시 만들기'
             : 'STAR·면접·자소서 초안 만들기'}
       </button>
+      {historyFull && (
+        <p className="notice">
+          초안 {DRAFT_HISTORY_LIMIT}개를 보관 중이에요. 필요한 초안을 파일로
+          받은 뒤 보관 목록에서 불필요한 초안을 삭제하면 새로 만들 수 있어요.
+          기존 초안을 이어서 수정할 수도 있어요.
+        </p>
+      )}
       {notice && (
         <p className="notice" aria-live="polite">
           {notice}
@@ -354,11 +459,61 @@ export function DraftPanel({
               팀 성과와 내 기여, 숫자, [확인 필요] 표시를 원문과 대조해주세요.
             </p>
           </div>
+          <SubmissionCheck
+            key={`${note.career!.created}-${draft.essay}`}
+            essay={draft.essay}
+            limit={note.career!.context.limit}
+          />
         </>
       )}
     </section>
   );
 }
+function SubmissionCheck({ essay, limit }: { essay: string; limit: number }) {
+  const [checked, setChecked] = useState<number[]>([]);
+  const length = Array.from(essay).length;
+  const placeholders = (essay.match(/\[확인\s*필요[^\]]*\]/g) ?? []).length;
+  return (
+    <section className="submission-check">
+      <span className="eyebrow">마지막은 내 판단으로</span>
+      <h3>제출 전에 직접 확인해요</h3>
+      <div className="submission-facts">
+        <span>
+          {length.toLocaleString()} / {limit.toLocaleString()}자
+          {length > limit ? ' · 분량 초과' : ' · 분량 이내'}
+        </span>
+        <span>
+          {placeholders
+            ? `확인 필요 표시 ${placeholders}곳`
+            : '확인 필요 표시 없음'}
+        </span>
+      </div>
+      {[
+        '팀이 한 일과 내가 한 일을 구분했고, 없는 수치·성과를 넣지 않았어요.',
+        '첫 문장이 이 문항에 답하고, 선택한 관점이 드러나요.',
+        '꼬리 질문을 받아도 내 행동과 선택 이유를 직접 설명할 수 있어요.',
+      ].map((label, i) => (
+        <label key={label}>
+          <input
+            type="checkbox"
+            checked={checked.includes(i)}
+            onChange={(e) =>
+              setChecked((v) =>
+                e.target.checked ? [...v, i] : v.filter((x) => x !== i),
+              )
+            }
+          />
+          <span>{label}</span>
+        </label>
+      ))}
+      <p className="small" aria-live="polite">
+        내가 확인한 항목 {checked.length}/3 · 자동 합격 평가가 아니에요. 내용을
+        수정하면 다시 확인해요.
+      </p>
+    </section>
+  );
+}
+
 export function CareerStudio({
   notes,
   onBack,

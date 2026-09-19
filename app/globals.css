@@ -1518,6 +1518,143 @@ blockquote {
 .experience-demo {
   min-width: 0;
 }
+.workspace-intro {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+.experience-count {
+  border: 1px solid var(--line);
+  padding: 7px 12px;
+  border-radius: 100px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.workspace-steps {
+  display: flex;
+  flex-wrap: wrap;
+  list-style: none;
+  gap: 12px 24px;
+  padding: 0;
+  margin: 24px 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+.workspace-steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.workspace-steps b {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.question-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.question-examples button {
+  background: var(--surface);
+  color: var(--accent);
+  border: 1px solid var(--line);
+  border-radius: 100px;
+  min-height: 44px;
+  padding: 10px 14px;
+  font-size: 0.875rem;
+}
+.question-examples button:hover {
+  background: var(--soft);
+  border-color: var(--accent);
+}
+.draft-history {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 18px;
+  margin: 24px 0;
+  background: var(--surface);
+}
+.draft-history > summary {
+  cursor: pointer;
+  min-height: 44px;
+  font-weight: 700;
+  color: var(--accent);
+}
+.draft-history summary {
+  overflow-wrap: anywhere;
+}
+.history-item {
+  border-top: 1px solid var(--line);
+  padding-block: 12px;
+}
+.history-item > summary {
+  cursor: pointer;
+  min-height: 44px;
+  line-height: 1.6;
+}
+.history-item small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.875rem;
+  margin-top: 6px;
+}
+.history-essay {
+  white-space: pre-wrap;
+  padding-block: 16px;
+  line-height: 1.9;
+}
+.submission-check {
+  border: 1px solid var(--accent);
+  border-radius: 16px;
+  padding: 24px;
+  margin-top: 28px;
+  background: var(--surface);
+}
+.submission-check h3 {
+  font-size: 1.125rem;
+  margin: 12px 0 16px;
+}
+.submission-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.submission-facts > span {
+  padding: 8px 12px;
+  background: var(--soft);
+  border-radius: 8px;
+  font-size: 0.875rem;
+}
+.submission-check > label {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px 0;
+  min-height: 44px;
+  line-height: 1.7;
+  cursor: pointer;
+}
+.submission-check input {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  margin-top: 4px;
+  accent-color: var(--accent);
+}
+@media (max-width: 600px) {
+  .workspace-steps {
+    gap: 10px 16px;
+  }
+  .submission-check {
+    padding: 18px;
+  }
+  .draft-history {
+    padding: 14px;
+  }
+}
 .angle-editor {
   display: grid;
   gap: 10px;

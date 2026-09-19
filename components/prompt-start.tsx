@@ -6,22 +6,44 @@ export function PromptStart({
   onChange,
   onStart,
   onDemo,
+  experienceCount,
 }: {
   question: string;
   onChange: (value: string) => void;
   onStart: () => void;
   onDemo: () => void;
+  experienceCount: number;
 }) {
   return (
     <section className="prompt-start">
-      <span className="eyebrow">나의 경험 → 지원 근거</span>
+      <div className="workspace-intro">
+        <span className="eyebrow">첫 인턴·신입 지원을 준비하는 나에게</span>
+        <span className="experience-count">
+          {experienceCount
+            ? `꺼내 쓸 경험 ${experienceCount}개`
+            : '작은 경험 하나부터'}
+        </span>
+      </div>
       <h1>
-        이 질문에 쓸<br />내 경험을 찾아볼까요?
+        이 문항에 쓸 경험,
+        <br />
+        나만의 관점으로.
       </h1>
       <p>
-        저장한 경험에서 문항에 맞는 소재와 강조할 관점을 찾아요. 아직 기록이
-        없다면 작은 경험 하나부터 꺼내보세요.
+        알바·동아리·프로젝트에서 직접 한 일을 꺼내요. 문항에 맞는 경험과
+        강조점을 고르고, 다음 지원에도 다시 쓰세요.
       </p>
+      <ol className="workspace-steps" aria-label="지원 준비 흐름">
+        <li>
+          <b>01</b> 문항 고르기
+        </li>
+        <li>
+          <b>02</b> 경험·관점 찾기
+        </li>
+        <li>
+          <b>03</b> 초안 보관하기
+        </li>
+      </ol>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -39,12 +61,34 @@ export function PromptStart({
           onChange={(event) => onChange(event.target.value)}
           placeholder="예: 제한된 시간 안에 문제를 해결한 경험을 들려주세요."
         />
+        {!question.trim() && (
+          <div className="question-examples" aria-label="시작할 문항 예시">
+            {[
+              [
+                '문제 해결',
+                '문제를 발견하고 개선을 시도한 경험을 설명해주세요.',
+              ],
+              [
+                '협업',
+                '다른 사람들과 의견이나 일정을 조율해 함께 일한 경험을 설명해주세요.',
+              ],
+              [
+                '주도적인 행동',
+                '맡은 일에서 직접 판단하고 행동으로 옮긴 경험을 설명해주세요.',
+              ],
+            ].map(([label, value]) => (
+              <button key={label} type="button" onClick={() => onChange(value)}>
+                {label} 문항으로 시작
+              </button>
+            ))}
+          </div>
+        )}
         <button className="primary" disabled={!question.trim()}>
           이 문항으로 경험 준비하기 <ArrowRight size={18} />
         </button>
       </form>
       <div className="prompt-start-footer">
-        <span>로그인 없이 시작 · 이 브라우저에 저장</span>
+        <span>설치·로그인 없이 시작 · 이 브라우저에 저장</span>
       </div>
       <button className="demo-entry" onClick={onDemo}>
         <BookOpen size={22} aria-hidden="true" />

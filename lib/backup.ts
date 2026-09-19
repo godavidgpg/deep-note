@@ -1,5 +1,10 @@
 import { readNotes, verifiedSynthesis, type Note } from './notebook';
-import { readContext, verifyDraft, type CareerContext } from './career';
+import {
+  readContext,
+  readSavedDraft,
+  draftHistory,
+  type CareerContext,
+} from './career';
 
 export const BACKUP_LIMIT = 4 * 1024 * 1024;
 export function createBackup(notes: Note[], context: CareerContext) {
@@ -38,25 +43,15 @@ export function parseBackup(raw: string) {
     throw Error('백업 기록의 형식이나 크기를 확인해주세요.');
   return {
     notes: notes.map((n) => {
-      const draft = verifyDraft(n.career, n.answers);
-      const context = n.career?.context
-        ? readContext(JSON.stringify(n.career.context))
-        : undefined;
+      const draft = readSavedDraft(n.career);
       return {
         ...n,
         synthesis: verifiedSynthesis(n.synthesis, n.answers),
         career:
-          draft &&
-          context &&
-          n.career?.sourceKey === JSON.stringify(n.answers) &&
-          Number.isFinite(Date.parse(n.career.created))
-            ? {
-                ...draft,
-                context,
-                sourceKey: n.career.sourceKey,
-                created: n.career.created,
-              }
-            : undefined,
+          draft?.sourceKey === JSON.stringify(n.answers) ? draft : undefined,
+        ...(n.drafts !== undefined || draft
+          ? { drafts: draftHistory(n.drafts, draft) }
+          : {}),
         application: n.application
           ? readContext(JSON.stringify(n.application))
           : undefined,
@@ -66,11 +61,27 @@ export function parseBackup(raw: string) {
   };
 }
 // Never overwrite a divergent local record, even when it has the same ID.
+function comparableNote(note: Note) {
+  const value = {
+    ...note,
+    career: readSavedDraft(note.career),
+    drafts: draftHistory(note.drafts, note.career),
+  };
+  return JSON.stringify(value, (_, item) =>
+    item && typeof item === 'object' && !Array.isArray(item)
+      ? Object.fromEntries(
+          Object.keys(item)
+            .sort()
+            .map((key) => [key, item[key]]),
+        )
+      : item,
+  );
+}
 export function mergeBackup(current: Note[], incoming: Note[]) {
   const next = [...current];
   for (const note of incoming) {
     const existing = next.find((n) => n.id === note.id);
-    if (existing && JSON.stringify(existing) === JSON.stringify(note)) continue;
+    if (existing && comparableNote(existing) === comparableNote(note)) continue;
     next.push(
       existing
         ? { ...note, id: crypto.randomUUID(), reviewedKey: undefined }

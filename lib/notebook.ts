@@ -3,6 +3,10 @@ import {
   verifyDraft,
   draftMarkdown,
   starMarkdown,
+  draftHistory,
+  draftIdentity,
+  readSavedDraft,
+  DRAFT_HISTORY_LIMIT,
   type Star,
   type SavedDraft,
   type CareerContext,
@@ -30,11 +34,35 @@ export type Note = {
   complete: boolean;
   synthesis?: Synthesis;
   career?: SavedDraft;
+  drafts?: SavedDraft[];
   tags: string[];
   reviewedKey?: string;
   application?: CareerContext;
 };
 export const STORAGE_KEY = 'deep-note-notebook-v1';
+export function saveCareerDraft(
+  note: Note,
+  draft: SavedDraft,
+): Note | undefined {
+  const valid = readSavedDraft(draft);
+  if (!valid || valid.sourceKey !== JSON.stringify(note.answers)) return;
+  const history = draftHistory(note.drafts, note.career);
+  const existing = history.findIndex(
+    (d) => draftIdentity(d) === draftIdentity(valid),
+  );
+  if (existing < 0 && history.length >= DRAFT_HISTORY_LIMIT) return;
+  const drafts =
+    existing < 0
+      ? [...history, valid]
+      : history.map((d, i) => (i === existing ? valid : d));
+  return {
+    ...note,
+    career: valid,
+    drafts,
+    application: valid.context,
+    updated: new Date().toISOString(),
+  };
+}
 export const QUESTION_LENSES = {
   action: {
     lens: '직접 한 행동',
@@ -63,7 +91,12 @@ export function groundedQuestion(
   questions: string[],
 ) {
   if (!value || typeof value !== 'object') return;
-  const v = value as { focus?: string; quote?: string; answerIndex?: number };
+  const v = value as {
+    focus?: string;
+    quote?: string;
+    answerIndex?: number;
+    question?: string;
+  };
   if (
     typeof v.focus !== 'string' ||
     !Object.hasOwn(QUESTION_LENSES, v.focus) ||
@@ -72,14 +105,22 @@ export function groundedQuestion(
     v.quote.length > 100 ||
     !Number.isInteger(v.answerIndex) ||
     typeof answers[v.answerIndex!] !== 'string' ||
-    !answers[v.answerIndex!].includes(v.quote)
+    !answers[v.answerIndex!].includes(v.quote) ||
+    typeof v.question !== 'string' ||
+    v.question.trim().length < 8 ||
+    v.question.length > 180 ||
+    /[\n<>]/.test(v.question) ||
+    !v.question.trim().endsWith('?') ||
+    (v.question.match(/\?/g)?.length ?? 0) !== 1
   )
     return;
   const selected = QUESTION_LENSES[v.focus as keyof typeof QUESTION_LENSES];
-  // The model selects a grounded excerpt and an unanswered lens. It cannot inject a presupposed event into the question.
-  if (questions.includes(selected.text)) return;
+  const question = v.question.trim();
+  const normalize = (text: string) => text.replace(/[\s\p{P}]/gu, '');
+  if (questions.some((previous) => normalize(previous) === normalize(question)))
+    return;
   return {
-    question: selected.text,
+    question,
     lens: selected.lens,
     hint: `내 답변 ${v.answerIndex! + 1}: “${v.quote}” — 이 부분을 떠올려봐.`,
     anchor: { quote: v.quote, answerIndex: v.answerIndex! },
@@ -195,6 +236,10 @@ export function isNote(value: unknown): value is Note {
     typeof n.updated === 'string' &&
     typeof n.text === 'string' &&
     typeof n.complete === 'boolean' &&
+    (n.drafts === undefined ||
+      (Array.isArray(n.drafts) &&
+        n.drafts.length <= DRAFT_HISTORY_LIMIT &&
+        n.drafts.every((d) => !!readSavedDraft(d)))) &&
     Array.isArray(n.answers) &&
     n.answers.length <= 8 &&
     n.answers.every((a) => typeof a === 'string') &&
@@ -251,6 +296,7 @@ export function addFollowUp(n: Note, question: string, answer: string): Note {
       { lens: '추가로 확인한 이야기', text: question.trim() },
     ],
     answers: [...n.answers, answer.trim()],
+    drafts: draftHistory(n.drafts, n.career),
     application: n.application
       ? { ...n.application, angle: undefined }
       : undefined,
@@ -301,6 +347,7 @@ export function editAnswer(n: Note, index: number, text: string): Note {
   return {
     ...n,
     answers: n.answers.map((a, i) => (i === index ? text : a)),
+    drafts: draftHistory(n.drafts, n.career),
     application: n.application
       ? { ...n.application, angle: undefined }
       : undefined,
