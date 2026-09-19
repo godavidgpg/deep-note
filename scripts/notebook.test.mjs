@@ -691,6 +691,12 @@ test('API validates input, daily cap, structured questions and summary with mock
     assert.equal(fullContext.history[1].answer, longAnswer);
     assert.equal(fullContext.targetQuestion, '문제 해결 경험?');
     assert.equal(fullContext.targetRole, '기획');
+    assert.deepEqual(fullContext.interviewPlan, {
+      totalQuestions: 5,
+      answeredCount: 2,
+      nextQuestionNumber: 3,
+      remainingQuestionsIncludingNext: 3,
+    });
     reply = {
       headline: '알림 제외',
       insights: [{ label: '선택', quote: '알림을 뺐어.', answerIndex: 0 }],
