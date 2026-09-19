@@ -669,7 +669,7 @@ test('API validates input, daily cap, structured questions and summary with mock
     assert.equal(q.status, 200);
     assert.equal((await q.json()).lens, '결정의 기준');
     assert.equal(calls, 1);
-    assert.equal(sent.generationConfig.thinkingConfig.thinkingLevel, 'low');
+    assert.equal(sent.generationConfig.thinkingConfig.thinkingLevel, 'medium');
     assert.deepEqual(JSON.parse(sent.contents[0].parts[0].text).history, [
       {
         answerIndex: 0,
