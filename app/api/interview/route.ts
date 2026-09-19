@@ -250,6 +250,7 @@ targetQuestion이 있으면 그것이 최종 작성할 자소서/면접 문항�
 예: 답변이 '리허설 시간표를 바꿨어. 공연 직전에 장비를 옮기는 시간을 줄이려고.'라면 이미 설명한 이유를 되묻지 않고 '시간표를 바꿀 때 각 팀과는 어떻게 얘기했어?'처럼 확인되지 않은 과정을 묻는다. 예시 문장을 다른 경험에 그대로 복사하지 않는다.
 focus는 action(직접 한 행동), reason(판단 기준), evidence(확인한 작업물·반응), ownership(개인 기여), learning(다음 선택) 중 하나다. quote는 질문의 출발점이 된 실제 답변의 연속 구절을 100자 이내로 정확히 복사한다. answerIndex는 history의 해당 인덱스다.
 마지막으로 question을 소리 내어 읽는다고 생각하고 어색한 명사 나열·겹말·불필요한 수식어를 덜어낸다. 실제 결과를 묻는 질문은 evidence, 다음 선택을 묻는 질문은 learning으로 focus를 맞춘다. 질문 번호만 보고 focus를 정하지 않는다. question만 자연스럽게 다듬고 quote는 절대 고쳐 쓰지 않는다.
+가장 중요한 마지막 확인: '해 보자고 제안했다'만 있으면 '했을 때 어땠어?'라고 묻지 않는다. '제안한 뒤에는 어떻게 됐어?'처럼 이후를 열어 둔다. 아직 다른 사람이 써 봤다는 답이 없으면 '사람들이 뭐라고 했어?'가 아니라 '만든 뒤에는 어디까지 확인해 봤어?'처럼 현재 상태를 묻는다. 회의록을 썼다는 말만으로 담당자를 정하거나 지시한 사람이라고 가정하지 않는다. 답변에 없는 일을 전제해야만 답할 수 있는 질문이면 전제를 빼고 다시 쓴다.
 JSON: {"focus":"초점 코드","quote":"원문 구절","answerIndex":0,"question":"답변 맥락을 이어가는 구체적 질문?"}.`,
               },
             ],
@@ -287,13 +288,15 @@ JSON: {"focus":"초점 코드","quote":"원문 구절","answerIndex":0,"question
           generationConfig: {
             maxOutputTokens: career
               ? career.action === 'draft'
-                ? 4800
-                : 2200
+                ? 6000
+                : 3200
               : mode === 'summary'
-                ? 3600
-                : 700,
+                ? 4800
+                : 1800,
             responseMimeType: 'application/json',
-            thinkingConfig: { thinkingLevel: 'minimal' },
+            thinkingConfig: {
+              thinkingLevel: career?.action === 'parse' ? 'minimal' : 'low',
+            },
             ...(!career && mode === 'summary'
               ? { responseSchema: summarySchema }
               : {}),

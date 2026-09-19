@@ -669,6 +669,7 @@ test('API validates input, daily cap, structured questions and summary with mock
     assert.equal(q.status, 200);
     assert.equal((await q.json()).lens, '결정의 기준');
     assert.equal(calls, 1);
+    assert.equal(sent.generationConfig.thinkingConfig.thinkingLevel, 'low');
     assert.deepEqual(JSON.parse(sent.contents[0].parts[0].text).history, [
       {
         answerIndex: 0,
@@ -752,6 +753,7 @@ test('API validates input, daily cap, structured questions and summary with mock
       request({ mode: 'career', action: 'parse', source: '문서 작성 경험' }),
     );
     assert.equal(parsed.status, 200);
+    assert.equal(sent.generationConfig.thinkingConfig.thinkingLevel, 'minimal');
     assert.equal((await parsed.json()).result.required, '문서 작성 경험');
     globalThis.__notebookEnv.GEMINI_API_KEY = '';
     const beforeUnavailable = calls;
