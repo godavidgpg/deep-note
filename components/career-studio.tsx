@@ -1,4 +1,5 @@
 'use client';
+import { ExperienceRefinement } from '@/components/experience-refinement';
 import { ContextFields } from '@/components/application-context';
 import { useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
@@ -26,10 +27,11 @@ import {
   type SavedDraft,
   type Star,
   type Matches,
+  type RefinementWork,
 } from '@/lib/career';
 
 async function generate(
-  action: 'draft' | 'match',
+  action: 'draft' | 'match' | 'refine',
   notes: Note[],
   context: CareerContext,
   signal: AbortSignal,
@@ -45,7 +47,7 @@ async function generate(
         action,
         job: context.job,
         question: context.question,
-        ...(action === 'draft' && context.angle
+        ...(action !== 'match' && context.angle
           ? { angle: context.angle }
           : {}),
         limit: action === 'match' ? 700 : context.limit,
@@ -522,6 +524,8 @@ export function CareerStudio({
   onContextChange,
   onCreate,
   onDemo,
+  onRefinementWork,
+  onRefinementApply,
 }: {
   notes: Note[];
   onBack: () => void;
@@ -530,9 +534,19 @@ export function CareerStudio({
   onContextChange: (context: CareerContext) => void;
   onCreate: () => void;
   onDemo: () => void;
+  onRefinementWork: (
+    id: string,
+    work: RefinementWork | undefined,
+    sourceKey: string,
+  ) => boolean;
+  onRefinementApply: (id: string, work: RefinementWork) => boolean;
 }) {
   const [context, setContext] = useState<CareerContext>(initialContext),
     [selected, setSelected] = useState<string[]>([]),
+    [refining, setRefining] = useState<{
+      id: string;
+      context: CareerContext;
+    }>(),
     [consent, setConsent] = useState(false),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState(''),
@@ -591,6 +605,19 @@ export function CareerStudio({
       if (live.current) setBusy(false);
     }
   }
+  const refiningNote = notes.find((n) => n.id === refining?.id);
+  if (refiningNote && refining)
+    return (
+      <ExperienceRefinement
+        key={refiningNote.id}
+        note={refiningNote}
+        context={refining.context}
+        onBack={() => setRefining(undefined)}
+        onWork={onRefinementWork}
+        onApply={onRefinementApply}
+        generate={(n, c, signal) => generate('refine', [n], c, signal)}
+      />
+    );
   return (
     <section className="career-studio screen-enter">
       <button className="text-button" onClick={onBack}>
@@ -626,6 +653,23 @@ export function CareerStudio({
         </section>
       ) : (
         <>
+          {candidates.some((n) => n.refinement) && (
+            <section className="refinement-resume">
+              <h2>다듬던 경험 이어하기</h2>
+              {candidates
+                .filter((n) => n.refinement)
+                .map((n) => (
+                  <button
+                    key={n.id}
+                    className="secondary"
+                    onClick={() => setRefining({ id: n.id, context })}
+                  >
+                    {noteTitle(n)} · 이어하기{' '}
+                    <ArrowRight size={17} aria-hidden="true" />
+                  </button>
+                ))}
+            </section>
+          )}
           <h2>분석할 경험 선택</h2>
           <p className="small">
             최대 5개 · 선택한 원문만 전송 · 합계 60,000자까지
@@ -671,8 +715,35 @@ export function CareerStudio({
             {total > 60000 ? ' — 경험 수를 줄여주세요.' : ''}
           </p>
           <p className="small">
-            긴 답변은 앞뒤 핵심 구간만 분석해요. 전체 원문은 그대로 보존돼요.
+            추천 시 긴 답변은 앞뒤 핵심 구간을, 경험 다듬기에서는 전체를 읽어요.
+            전체 원문은 그대로 보존돼요.
           </p>
+          <section className="refinement-entry">
+            <h3>쓸 경험을 이미 골랐나요?</h3>
+            <p className="small">
+              경험 하나와 자소서 문항을 고르면, 원문에서 강조할 관점과 보강할
+              내용을 찾아요.
+            </p>
+            <button
+              className="secondary"
+              disabled={
+                busy ||
+                parsing ||
+                chosen.length !== 1 ||
+                !context.question.trim() ||
+                total > 60000
+              }
+              onClick={() => setRefining({ id: chosen[0].id, context })}
+            >
+              선택한 경험을 문항에 맞게 다듬기{' '}
+              <ArrowRight size={17} aria-hidden="true" />
+            </button>
+            {(chosen.length !== 1 || !context.question.trim()) && (
+              <p className="small">
+                자소서 문항을 입력하고 경험을 하나만 선택해주세요.
+              </p>
+            )}
+          </section>
           <label className="send-consent" htmlFor="match-consent">
             <Checkbox
               id="match-consent"
@@ -764,6 +835,19 @@ export function CareerStudio({
                     ))}
                   </div>
                 )}
+                <button
+                  className="primary"
+                  disabled={!context.question.trim()}
+                  onClick={() =>
+                    setRefining({
+                      id: n.id,
+                      context: { ...context, angle: m.angle },
+                    })
+                  }
+                >
+                  이 경험을 문항에 맞게 다듬기{' '}
+                  <ArrowRight size={17} aria-hidden="true" />
+                </button>
                 <button
                   className="secondary"
                   onClick={() => onChoose(n, { ...context, angle: m.angle })}

@@ -7,6 +7,8 @@ import {
   draftIdentity,
   readSavedDraft,
   DRAFT_HISTORY_LIMIT,
+  readRefinementWork,
+  type RefinementWork,
   type Star,
   type SavedDraft,
   type CareerContext,
@@ -38,6 +40,7 @@ export type Note = {
   tags: string[];
   reviewedKey?: string;
   application?: CareerContext;
+  refinement?: RefinementWork;
 };
 export const STORAGE_KEY = 'deep-note-notebook-v1';
 export function saveCareerDraft(
@@ -236,6 +239,7 @@ export function isNote(value: unknown): value is Note {
     typeof n.updated === 'string' &&
     typeof n.text === 'string' &&
     typeof n.complete === 'boolean' &&
+    (n.refinement === undefined || !!readRefinementWork(n.refinement)) &&
     (n.drafts === undefined ||
       (Array.isArray(n.drafts) &&
         n.drafts.length <= DRAFT_HISTORY_LIMIT &&
@@ -303,6 +307,44 @@ export function addFollowUp(n: Note, question: string, answer: string): Note {
     synthesis: undefined,
     career: undefined,
     reviewedKey: undefined,
+    updated: new Date().toISOString(),
+  };
+}
+export function applyRefinement(
+  note: Note,
+  work: RefinementWork,
+): Note | undefined {
+  const valid = readRefinementWork(work);
+  if (
+    !valid ||
+    !note.complete ||
+    note.text.trim() ||
+    valid.sourceKey !== JSON.stringify(note.answers) ||
+    valid.plan.fit === 'mismatch'
+  )
+    return;
+  const additions = valid.answers.flatMap((answer, i) =>
+    answer.trim()
+      ? [{ question: valid.plan.questions[i], answer: answer.trim() }]
+      : [],
+  );
+  if (
+    note.answers.length + additions.length > 8 ||
+    note.answers.join('').length +
+      additions.reduce((s, a) => s + a.answer.length, 0) >
+      60000
+  )
+    return;
+  let next = note;
+  for (const item of additions) {
+    const changed = addFollowUp(next, item.question, item.answer);
+    if (changed === next) return;
+    next = changed;
+  }
+  return {
+    ...next,
+    refinement: undefined,
+    application: { ...valid.context, angle: valid.plan.angle },
     updated: new Date().toISOString(),
   };
 }

@@ -39,6 +39,7 @@ import {
   findNotes,
   editAnswer,
   addFollowUp,
+  applyRefinement,
   saveCareerDraft,
   isReviewed,
   reviewKey,
@@ -679,6 +680,37 @@ export default function Home() {
             onBack={library}
             onCreate={() => begin('experience')}
             onDemo={() => setSample(true)}
+            onRefinementWork={(id, work, sourceKey) => {
+              const current = notesRef.current.find((n) => n.id === id);
+              if (!current || JSON.stringify(current.answers) !== sourceKey)
+                return false;
+              const next = notesRef.current.map((n) =>
+                n.id === id
+                  ? {
+                      ...n,
+                      refinement: work,
+                      updated: new Date().toISOString(),
+                    }
+                  : n,
+              );
+              notesRef.current = next;
+              setNotes(next);
+              return true;
+            }}
+            onRefinementApply={(id, work) => {
+              const current = notesRef.current.find((n) => n.id === id);
+              const nextNote = current && applyRefinement(current, work);
+              if (!nextNote) return false;
+              const next = notesRef.current.map((n) =>
+                n.id === id ? nextNote : n,
+              );
+              notesRef.current = next;
+              setNotes(next);
+              setSaved(false);
+              open(nextNote);
+              setApplicationContext(nextNote.application!);
+              return true;
+            }}
             onChoose={(n, context) => {
               setSaved(false);
               setNotes((prev) =>

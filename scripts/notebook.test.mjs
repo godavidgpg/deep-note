@@ -732,6 +732,32 @@ test('API validates input, daily cap, structured questions and summary with mock
     const matched = await POST(request(careerInput));
     assert.equal(matched.status, 200);
     assert.equal((await matched.json()).result.matches[0].noteId, 'one');
+    const refineInput = {
+      ...careerInput,
+      action: 'refine',
+      question: '협업에서 맡은 역할을 설명해주세요.',
+    };
+    reply = {
+      fit: 'partial',
+      angle: '기록해 전달한 내용',
+      reason: '원문에서 맡은 일을 확인해요.',
+      evidence: [{ quote: careerInput.notes[0].answers[0], answerIndex: 0 }],
+      questions: ['기록에 남길 내용은 어떻게 골랐어?'],
+    };
+    const refined = await POST(request(refineInput));
+    assert.equal(refined.status, 200);
+    assert.equal(sent.generationConfig.thinkingConfig.thinkingLevel, 'medium');
+    assert.deepEqual(
+      JSON.parse(sent.contents[0].parts[0].text).notes[0].answers,
+      refineInput.notes[0].answers,
+    );
+    assert.equal((await refined.json()).result.questions.length, 1);
+    const beforeInvalid = calls;
+    assert.equal(
+      (await POST(request({ ...refineInput, question: '' }))).status,
+      400,
+    );
+    assert.equal(calls, beforeInvalid);
     const beforeParse = calls;
     allowance = false;
     assert.equal(
@@ -905,5 +931,162 @@ test('support context restores multiple prompts and rejects malformed payloads',
   assert.equal(
     career.readContext(JSON.stringify({ ...value, job: 42 })),
     undefined,
+  );
+});
+
+function refinementFixture(count = 5) {
+  const answers = Array.from({ length: count }, (_, i) =>
+    i === 0 ? '회의록에 할 일과 담당자를 적어 공유했어.' : '원래 기록 ' + i,
+  );
+  const note = {
+    ...newNote('experience', ''),
+    complete: true,
+    answers,
+    questions: answers.map((_, i) => ({
+      lens: '기록',
+      text: '원래 질문 ' + i,
+    })),
+  };
+  const plan = {
+    fit: 'partial',
+    angle: '팀의 할 일을 기록해 공유한 점',
+    reason: '기록한 행동은 확인돼요. 내용을 고른 기준을 더 들려주세요.',
+    evidence: [{ quote: answers[0], answerIndex: 0 }],
+    questions: ['회의록에 남길 내용은 어떻게 골랐어?'],
+  };
+  const work = {
+    sourceKey: JSON.stringify(answers),
+    context: {
+      ...career.EMPTY_CONTEXT,
+      question: '협업에서 맡은 역할을 설명해주세요.',
+    },
+    plan,
+    answers: ['결정된 일과 아직 정하지 못한 일을 나눠 적었어.'],
+  };
+  return { note, work };
+}
+test('refinement reads the entire original and requires one experience plus a target question', () => {
+  const { note, work } = refinementFixture();
+  note.answers[0] =
+    '앞'.repeat(2800) + '중간에 남겨야 할 판단 근거' + '뒤'.repeat(2800);
+  const input = { action: 'refine', notes: [note], ...work.context };
+  const task = career.prepareCareer(input);
+  assert.deepEqual(task.input.notes[0].answers, note.answers);
+  assert.equal(task.input.context.question, work.context.question);
+  assert.match(task.system, /최대 3개/);
+  assert.equal(career.prepareCareer({ ...input, question: '' }), undefined);
+  assert.equal(
+    career.prepareCareer({ ...input, notes: [note, { ...note, id: 'other' }] }),
+    undefined,
+  );
+});
+test('refinement rejects invented evidence, repeated questions and over-capacity plans', () => {
+  const { note, work } = refinementFixture();
+  assert.ok(career.verifyRefinement(work.plan, note.answers));
+  assert.equal(
+    career.verifyRefinement(
+      {
+        ...work.plan,
+        evidence: [{ quote: '매출을 두 배 늘렸어.', answerIndex: 0 }],
+      },
+      note.answers,
+    ),
+    undefined,
+  );
+  assert.equal(
+    career.verifyRefinement(
+      {
+        ...work.plan,
+        questions: [work.plan.questions[0], work.plan.questions[0]],
+      },
+      note.answers,
+    ),
+    undefined,
+  );
+  assert.equal(
+    career.verifyRefinement(work.plan, Array(8).fill(note.answers[0])),
+    undefined,
+  );
+  assert.equal(
+    career.verifyRefinement({ ...work.plan, fit: 'mismatch' }, note.answers),
+    undefined,
+  );
+  assert.ok(
+    career.verifyRefinement(
+      { ...work.plan, fit: 'mismatch', angle: '', questions: [] },
+      note.answers,
+    ),
+  );
+});
+test('refinement appends only supplied facts, preserves old drafts and original questions', () => {
+  const { note, work } = refinementFixture();
+  const draft = applicationDraft('before-refine', note.answers);
+  const source = { ...note, career: draft, refinement: work };
+  const updated = lib.applyRefinement(source, work);
+  assert.deepEqual(updated.answers, [...note.answers, work.answers[0]]);
+  assert.deepEqual(updated.questions.slice(0, 5), note.questions);
+  assert.deepEqual(updated.drafts[0], draft);
+  assert.equal(updated.career, undefined);
+  assert.equal(updated.refinement, undefined);
+  assert.equal(updated.application.question, work.context.question);
+  assert.equal(updated.application.angle, work.plan.angle);
+  assert.deepEqual(source.answers, note.answers);
+});
+test('stale or oversized refinement is atomic and keeps pending input intact', () => {
+  const { note, work } = refinementFixture();
+  const stale = {
+    ...note,
+    answers: ['변경된 원문', ...note.answers.slice(1)],
+    refinement: work,
+  };
+  assert.equal(lib.applyRefinement(stale, work), undefined);
+  assert.equal(stale.refinement.answers[0], work.answers[0]);
+  const answers = Array(5).fill('가'.repeat(11999));
+  const large = { ...note, answers };
+  const tooMuch = {
+    ...work,
+    sourceKey: JSON.stringify(answers),
+    plan: { ...work.plan, evidence: [{ quote: '가', answerIndex: 0 }] },
+  };
+  assert.equal(lib.applyRefinement(large, tooMuch), undefined);
+  assert.equal(large.answers.length, 5);
+  const skipped = lib.applyRefinement(note, { ...work, answers: [''] });
+  assert.deepEqual(skipped.answers, note.answers);
+});
+test('pending refinement survives notebook and backup roundtrips with its own source snapshot', async () => {
+  const { note, work } = refinementFixture();
+  const pending = { ...note, refinement: work };
+  assert.deepEqual(readNotes(JSON.stringify([pending]))[0].refinement, work);
+  const changed = lib.editAnswer(pending, 0, '변경한 원문');
+  assert.deepEqual(readNotes(JSON.stringify([changed]))[0].refinement, work);
+  assert.equal(lib.applyRefinement(changed, work), undefined);
+  assert.equal(
+    career.readRefinementWork({ ...work, sourceKey: 'invalid' }),
+    undefined,
+  );
+  const source = readFileSync(
+    new URL('../lib/backup.ts', import.meta.url),
+    'utf8',
+  )
+    .replace(
+      "'./notebook'",
+      JSON.stringify(
+        'data:text/javascript;base64,' + Buffer.from(code).toString('base64'),
+      ),
+    )
+    .replace("'./career'", JSON.stringify(careerUrl));
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.ESNext,
+    },
+  }).outputText;
+  const backup = await import(
+    'data:text/javascript;base64,' + Buffer.from(compiled).toString('base64')
+  );
+  assert.deepEqual(
+    backup.parseBackup(backup.createBackup([pending], work.context)).notes[0]
+      .refinement,
+    work,
   );
 });

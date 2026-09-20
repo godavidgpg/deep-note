@@ -2721,3 +2721,88 @@ footer {
     padding: 20px;
   }
 }
+
+.refinement-entry,
+.refinement-target,
+.refinement-resume {
+  padding: 20px;
+  margin: 24px 0;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+}
+.refinement-entry h3,
+.refinement-target h2 {
+  margin-top: 0;
+}
+.refinement h1 {
+  font-size: clamp(1.7rem, 5vw, 2.3rem);
+  line-height: 1.4;
+  margin: 20px 0;
+}
+.refinement .eyebrow {
+  display: block;
+  margin-top: 24px;
+}
+.refinement .match-angle {
+  margin: 24px 0;
+  padding: 20px;
+  border-radius: 18px;
+}
+.refinement .match-angle .eyebrow {
+  margin-top: 0;
+}
+.refinement blockquote {
+  margin: 16px 0;
+  padding: 12px 18px;
+  border-left: 3px solid var(--accent);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.refinement blockquote small {
+  display: block;
+  color: var(--muted);
+  margin-top: 8px;
+}
+.refinement-source {
+  margin: 24px 0;
+}
+.refinement-source summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding: 10px 0;
+}
+.refinement-source p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.refinement-answer {
+  display: grid;
+  gap: 10px;
+  margin: 24px 0;
+}
+.refinement-answer label {
+  font-weight: 700;
+  line-height: 1.7;
+}
+.refinement-answer textarea {
+  width: 100%;
+  min-height: 140px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  resize: vertical;
+  line-height: 1.8;
+}
+.refinement .primary,
+.refinement-entry .secondary,
+.refinement-resume .secondary {
+  width: 100%;
+  margin-top: 12px;
+  white-space: normal;
+}
+.refinement > .text-button {
+  margin: 16px 0;
+}

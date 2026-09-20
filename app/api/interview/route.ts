@@ -5,6 +5,7 @@ import {
   verifyDraft,
   verifyMatches,
   verifyPosting,
+  verifyRefinement,
 } from '@/lib/career';
 
 export const runtime = 'edge';
@@ -299,7 +300,9 @@ JSON만 출력: {"focus":"초점 코드","quote":"답변의 원문 구절","answ
               thinkingLevel: career
                 ? career.action === 'parse'
                   ? 'minimal'
-                  : 'low'
+                  : career.action === 'refine'
+                    ? 'medium'
+                    : 'low'
                 : 'medium',
             },
             ...(!career && mode === 'summary'
@@ -385,7 +388,9 @@ JSON만 출력: {"focus":"초점 코드","quote":"답변의 원문 구절","answ
           ? verifyPosting(result, career.context.job)
           : career.action === 'draft'
             ? verifyDraft(result, career.notes[0].answers)
-            : verifyMatches(result, career.notes, career.context);
+            : career.action === 'refine'
+              ? verifyRefinement(result, career.notes[0].answers)
+              : verifyMatches(result, career.notes, career.context);
       if (!resultValue)
         return json(
           { error: '답변 원문과 연결 근거를 확인하지 못했어요.' },
