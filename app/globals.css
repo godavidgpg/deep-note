@@ -1863,6 +1863,47 @@ blockquote {
 .evidence-review > button {
   width: 100%;
 }
+.detail-recommendations {
+  padding-bottom: 28px;
+  margin-bottom: 28px;
+  border-bottom: 1px solid var(--line);
+}
+.detail-recommendation {
+  margin-top: 16px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  overflow-wrap: anywhere;
+}
+.detail-recommendation h3 {
+  margin: 8px 0 16px;
+  font-size: 1rem;
+}
+.detail-recommendation p {
+  margin-block: 10px;
+}
+.detail-recommendation blockquote {
+  margin: 12px 0 16px;
+  padding-left: 12px;
+  border-left: 3px solid var(--accent);
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+.detail-question {
+  font-weight: 650;
+}
+.detail-recommendation button {
+  margin-top: 8px;
+}
+@media (max-width: 480px) {
+  .detail-recommendation {
+    padding: 16px;
+  }
+  .detail-recommendation button {
+    width: 100%;
+  }
+}
 .evidence-map {
   display: grid;
   gap: 8px;
@@ -2664,33 +2705,15 @@ footer {
     grid-column: 1 / -1;
   }
   .result {
-    display: grid;
-    grid-template-columns: minmax(0, 1.5fr) minmax(270px, 1fr);
-    gap: 0 32px;
-    align-items: start;
-  }
-  .result > * {
-    grid-column: 1 / -1;
-  }
-  .result > .experience-card {
-    grid-column: 1;
-    grid-row: 4 / span 4;
+    max-width: 820px;
+    margin-inline: auto;
   }
   .experience-card > h2 {
     font-size: 1.5rem;
     line-height: 1.5;
   }
   .result > .originals {
-    grid-column: 2;
-    grid-row: 4;
     margin-top: 24px;
-    position: sticky;
-    top: 20px;
-    max-height: 75vh;
-    overflow-y: auto;
-  }
-  .result > .evidence-review {
-    grid-column: 2;
   }
 }
 @media (max-width: 480px) {

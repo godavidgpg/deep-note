@@ -120,13 +120,6 @@ export function ExperienceCard({
         </div>
       )}
       <details className="card-next">
-        <summary>아직 확인할 점 · {synthesis.gaps.length}개</summary>
-        {synthesis.gaps.map((gap, i) => (
-          <p key={i}>{gap}</p>
-        ))}
-        <p>확인하지 못한 성과를 채우기 위해 숫자를 만들 필요는 없어요.</p>
-      </details>
-      <details className="card-next">
         <summary>내 말로 설명해보기</summary>
         <p>카드를 잠시 보지 않고, 내가 한 행동과 그 이유를 말해보세요.</p>
         <strong>{synthesis.nextQuestion}</strong>

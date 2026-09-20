@@ -16,11 +16,13 @@ import {
 export type Kind = 'experience' | 'idea' | 'project' | 'career';
 export type Question = { lens: string; text: string; hint?: string };
 export type Insight = { label: string; quote: string; answerIndex: number };
+export type DetailSuggestion = Insight & { reason: string; question: string };
 export type Synthesis = {
   headline: string;
   insights: Insight[];
   gaps: string[];
   nextQuestion: string;
+  detailSuggestions?: DetailSuggestion[];
   star?: Star;
 };
 export type Note = {
@@ -435,12 +437,54 @@ export function verifiedSynthesis(
       .slice(0, 3)
       .map((g) => g.slice(0, 180)),
     nextQuestion: s.nextQuestion.slice(0, 200),
+    detailSuggestions: Array.isArray(s.detailSuggestions)
+      ? s.detailSuggestions
+          .filter(
+            (d) =>
+              d &&
+              typeof d.label === 'string' &&
+              d.label.trim() &&
+              d.label.length <= 60 &&
+              typeof d.reason === 'string' &&
+              d.reason.trim() &&
+              d.reason.length <= 240 &&
+              typeof d.question === 'string' &&
+              d.question.trim().endsWith('?') &&
+              d.question.length <= 180 &&
+              typeof d.quote === 'string' &&
+              d.quote.trim() &&
+              d.quote.length <= 500 &&
+              Number.isInteger(d.answerIndex) &&
+              d.answerIndex >= 0 &&
+              answers[d.answerIndex]?.includes(d.quote),
+          )
+          .filter(
+            (d, i, all) =>
+              all.findIndex(
+                (other) =>
+                  other.answerIndex === d.answerIndex ||
+                  other.question.trim() === d.question.trim(),
+              ) === i,
+          )
+          .slice(0, 8)
+          .map(({ label, reason, question, quote, answerIndex }) => ({
+            label,
+            reason,
+            question,
+            quote,
+            answerIndex,
+          }))
+      : undefined,
     star: verifyStar(s.star, answers),
   };
 }
 export function toMarkdown(n: Note): string {
+  const details = verifiedSynthesis(n.synthesis, n.answers)?.detailSuggestions;
   const original =
     recordMarkdown(n) +
+    (details?.length
+      ? `\n## 문항별로 더 보태면 좋은 디테일\n\n${details.map((d) => `### 문항 ${d.answerIndex + 1}. ${n.questions[d.answerIndex]?.text || ''}\n\n더 남길 디테일: ${d.label}\n\n> ${d.quote.replace(/\n/g, '\n> ')}\n\n${d.reason}\n\n추가 질문: ${d.question}`).join('\n\n')}\n`
+      : '') +
     `\n검토 상태: ${isReviewed(n) ? '본인이 원문과 내용을 확인함' : '검토 전'}\n`;
   if (!n.text.trim()) return original;
   const q = n.questions[n.answers.length];

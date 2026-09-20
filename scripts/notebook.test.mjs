@@ -28,6 +28,66 @@ const lib = await import(
 );
 const { newNote, readNotes, verifiedSynthesis, toMarkdown } = lib;
 
+test('per-question detail recommendations keep exact source links, reject invented references and export', () => {
+  const answers = [
+    '두 시안을 같이 보자고 제안했어.',
+    '아직 문의 감소는 측정하지 않았어.',
+  ];
+  const detail = {
+    label: '제안 이후 진행',
+    reason: '어디까지 진행했는지 알면 내 행동의 범위가 분명해져요.',
+    question: '두 시안을 같이 보자는 제안은 그 뒤 어떻게 됐어?',
+    quote: answers[0],
+    answerIndex: 0,
+  };
+  const base = {
+    headline: '두 시안 비교 제안',
+    insights: [{ label: '제안', quote: answers[0], answerIndex: 0 }],
+    gaps: [],
+    nextQuestion: detail.question,
+  };
+  const verified = verifiedSynthesis(
+    {
+      ...base,
+      detailSuggestions: [
+        detail,
+        { ...detail, question: '다른 질문?' },
+        { ...detail, answerIndex: 1 },
+        { ...detail, quote: '설득해서 완성했다.', answerIndex: 7 },
+      ],
+    },
+    answers,
+  );
+  assert.deepEqual(verified.detailSuggestions, [detail]);
+  assert.equal(verifiedSynthesis(base, answers).detailSuggestions, undefined);
+  assert.deepEqual(
+    verifiedSynthesis({ ...base, detailSuggestions: [] }, answers)
+      .detailSuggestions,
+    [],
+  );
+  const note = {
+    ...newNote('experience', ''),
+    answers,
+    questions: answers.map((_, i) => ({
+      text: `원래 질문 ${i + 1}?`,
+      lens: '기록',
+    })),
+    synthesis: verified,
+    complete: true,
+  };
+  assert.match(toMarkdown(note), /문항 1\. 원래 질문 1/);
+  assert.ok(toMarkdown(note).includes(detail.reason));
+  assert.ok(toMarkdown(note).includes(answers[1]));
+  const revised = lib.addFollowUp(
+    note,
+    detail.question,
+    '아직 같이 보지는 못했어.',
+  );
+  assert.deepEqual(revised.answers.slice(0, 2), answers);
+  assert.equal(revised.answers[2], '아직 같이 보지는 못했어.');
+  assert.equal(revised.synthesis, undefined);
+});
+
 function applicationDraft(id, answers, question = '문제 해결') {
   const draft = career.verifyDraft(
     {
@@ -753,10 +813,19 @@ test('API validates input, daily cap, structured questions and summary with mock
     );
     assert.equal((await refined.json()).result.questions.length, 1);
     reply = applicationDraft('structured-draft', refineInput.notes[0].answers);
-    const structuredDraft = await POST(request({...refineInput, action: 'draft'}));
+    const structuredDraft = await POST(
+      request({ ...refineInput, action: 'draft' }),
+    );
     assert.equal(structuredDraft.status, 200);
-    assert.equal((await structuredDraft.json()).result.star.action.evidence.length, 1);
-    assert.deepEqual(sent.generationConfig.responseSchema.properties.star.properties.action.required, ['text', 'evidence']);
+    assert.equal(
+      (await structuredDraft.json()).result.star.action.evidence.length,
+      1,
+    );
+    assert.deepEqual(
+      sent.generationConfig.responseSchema.properties.star.properties.action
+        .required,
+      ['text', 'evidence'],
+    );
     assert.ok(sent.generationConfig.responseSchema.required.includes('star'));
     const beforeInvalid = calls;
     assert.equal(

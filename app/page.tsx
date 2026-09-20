@@ -453,8 +453,8 @@ export default function Home() {
               ...n,
               complete: true,
               text: '',
-              synthesis: undefined,
-              reviewedKey: undefined,
+              synthesis: n.synthesis,
+              reviewedKey: n.reviewedKey,
               updated: new Date().toISOString(),
             }
           : x,
@@ -472,7 +472,11 @@ export default function Home() {
       if (id !== run.current) return;
       const synthesis = verifiedSynthesis(result.synthesis, n.answers);
       if (!synthesis) throw Error();
-      setNotes((v) => v.map((x) => (x.id === n.id ? { ...x, synthesis } : x)));
+      setNotes((v) =>
+        v.map((x) =>
+          x.id === n.id ? { ...x, synthesis, reviewedKey: undefined } : x,
+        ),
+      );
     } catch (error) {
       if (id === run.current)
         setNotice(
@@ -1272,6 +1276,9 @@ export default function Home() {
                 key={`${note.id}-${note.answers.length}`}
                 note={note}
                 busy={busy}
+                onRegenerate={
+                  consent ? () => void finishRecord(note) : undefined
+                }
                 onReview={() =>
                   updateNote({
                     reviewedKey: isReviewed(note) ? undefined : reviewKey(note),
