@@ -752,6 +752,12 @@ test('API validates input, daily cap, structured questions and summary with mock
       refineInput.notes[0].answers,
     );
     assert.equal((await refined.json()).result.questions.length, 1);
+    reply = applicationDraft('structured-draft', refineInput.notes[0].answers);
+    const structuredDraft = await POST(request({...refineInput, action: 'draft'}));
+    assert.equal(structuredDraft.status, 200);
+    assert.equal((await structuredDraft.json()).result.star.action.evidence.length, 1);
+    assert.deepEqual(sent.generationConfig.responseSchema.properties.star.properties.action.required, ['text', 'evidence']);
+    assert.ok(sent.generationConfig.responseSchema.required.includes('star'));
     const beforeInvalid = calls;
     assert.equal(
       (await POST(request({ ...refineInput, question: '' }))).status,

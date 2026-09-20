@@ -305,6 +305,20 @@ JSON만 출력: {"focus":"초점 코드","quote":"답변의 원문 구절","answ
                     : 'low'
                 : 'medium',
             },
+            ...(career?.action === 'draft'
+              ? {
+                  responseSchema: {
+                    type: 'OBJECT',
+                    properties: {
+                      star: summarySchema.properties.star,
+                      interview: { type: 'STRING' },
+                      essay: { type: 'STRING' },
+                      checks: { type: 'ARRAY', items: { type: 'STRING' } },
+                    },
+                    required: ['star', 'interview', 'essay', 'checks'],
+                  },
+                }
+              : {}),
             ...(!career && mode === 'summary'
               ? { responseSchema: summarySchema }
               : {}),
