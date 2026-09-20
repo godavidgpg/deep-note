@@ -16,7 +16,11 @@ import {
 export type Kind = 'experience' | 'idea' | 'project' | 'career';
 export type Question = { lens: string; text: string; hint?: string };
 export type Insight = { label: string; quote: string; answerIndex: number };
-export type DetailSuggestion = Insight & { reason: string; question: string };
+export type DetailSuggestion = Insight & {
+  reason: string;
+  question: string;
+  status?: 'expand' | 'covered';
+};
 export type Synthesis = {
   headline: string;
   insights: Insight[];
@@ -449,7 +453,9 @@ export function verifiedSynthesis(
               d.reason.trim() &&
               d.reason.length <= 240 &&
               typeof d.question === 'string' &&
-              d.question.trim().endsWith('?') &&
+              (d.status === 'covered'
+                ? d.question === ''
+                : d.question.trim().endsWith('?')) &&
               d.question.length <= 180 &&
               typeof d.quote === 'string' &&
               d.quote.trim() &&
@@ -463,16 +469,18 @@ export function verifiedSynthesis(
               all.findIndex(
                 (other) =>
                   other.answerIndex === d.answerIndex ||
-                  other.question.trim() === d.question.trim(),
+                  (d.question.trim() !== '' &&
+                    other.question.trim() === d.question.trim()),
               ) === i,
           )
           .slice(0, 8)
-          .map(({ label, reason, question, quote, answerIndex }) => ({
+          .map(({ label, reason, question, quote, answerIndex, status }) => ({
             label,
             reason,
             question,
             quote,
             answerIndex,
+            ...(status === 'covered' || status === 'expand' ? { status } : {}),
           }))
       : undefined,
     star: verifyStar(s.star, answers),

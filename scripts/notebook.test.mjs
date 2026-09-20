@@ -112,6 +112,29 @@ function applicationDraft(id, answers, question = '문제 해결') {
   };
 }
 
+test('covered details remain separate per question without forced follow-up questions', () => {
+  const answers = ['내가 시안을 만들었다.', '아직 결과는 측정하지 않았다.'];
+  const details = answers.map((quote, answerIndex) => ({
+    quote,
+    answerIndex,
+    label: '확인된 범위',
+    reason: '답변에 확인한 범위가 남아 있어요.',
+    question: '',
+    status: 'covered',
+  }));
+  const result = verifiedSynthesis(
+    {
+      headline: '시안',
+      insights: [{ quote: answers[0], answerIndex: 0, label: '행동' }],
+      gaps: [],
+      nextQuestion: '',
+      detailSuggestions: details,
+    },
+    answers,
+  );
+  assert.deepEqual(result.detailSuggestions, details);
+});
+
 test('different application drafts persist and editing one cannot overwrite another', () => {
   const note = {
     ...newNote('experience', ''),

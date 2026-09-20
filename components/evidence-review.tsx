@@ -60,26 +60,35 @@ export function EvidenceReview({
                   {detail ? (
                     <>
                       <blockquote>{detail.quote}</blockquote>
-                      <strong>더 남길 디테일 · {detail.label}</strong>
+                      <strong>
+                        {detail.status === 'covered'
+                          ? '이미 잘 남긴 디테일'
+                          : '더 남길 디테일'}{' '}
+                        · {detail.label}
+                      </strong>
                       <p>{detail.reason}</p>
-                      <p className="detail-question">{detail.question}</p>
-                      {note.answers.length < 8 && remaining > 0 && (
-                        <button
-                          className="secondary"
-                          disabled={
-                            busy ||
-                            (!!answer.trim() && question !== detail.question)
-                          }
-                          onClick={() => startAnswer(detail.question)}
-                        >
-                          <Plus size={17} /> 이 질문에 답하기
-                        </button>
+                      {detail.question && (
+                        <p className="detail-question">{detail.question}</p>
                       )}
+                      {detail.question &&
+                        note.answers.length < 8 &&
+                        remaining > 0 && (
+                          <button
+                            className="secondary"
+                            disabled={
+                              busy ||
+                              (!!answer.trim() && question !== detail.question)
+                            }
+                            onClick={() => startAnswer(detail.question)}
+                          >
+                            <Plus size={17} /> 이 질문에 답하기
+                          </button>
+                        )}
                     </>
                   ) : (
                     <p className="small">
-                      이 문항에는 추가 보강 추천이 없어요. 빠뜨린 장면이
-                      떠오르면 자유롭게 더 남겨도 좋아요.
+                      이 문항의 추천을 확인하지 못했어요. 빠뜨린 장면이 떠오르면
+                      자유롭게 더 남겨도 좋아요.
                     </p>
                   )}
                 </article>
